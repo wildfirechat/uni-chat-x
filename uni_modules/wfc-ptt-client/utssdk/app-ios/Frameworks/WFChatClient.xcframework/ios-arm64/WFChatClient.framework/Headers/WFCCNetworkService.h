@@ -490,8 +490,9 @@ typedef NS_ENUM(NSInteger, ConnectedNetworkType) {
  设置服务器地址信息。host可以是IP，可以是域名。如果IM服务是专业版IM服务，需要设置为IM服务绑定的地址。
 
  @param host 服务器地址
+ @param port 服务器端口
  */
-- (void)setServerAddress:(NSString *)host;
+- (void)setServerAddress:(NSString *)host port:(int)port;
 
 /**
  设置当前设备的device token

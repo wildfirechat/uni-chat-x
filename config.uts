@@ -59,7 +59,8 @@ export default class Config {
     // 默认的app server使用端口是8888，注意端口号别忘记了。
     // 上线建议使用https，使用https更安全。
     //static APP_SERVER = 'http://wildfirechat.net:8888';
-    static APP_SERVER = 'https://app.wildfirechat.net';
+    // AIPLUS POC：入口 nginx 单域名分流，app server 挂在 /app 下（对齐 android-chat 的 AppService.APP_SERVER_ADDRESS）
+    static APP_SERVER = 'https://aiwork-im.lgdg.cc/app';
     // 应用服务备选地址，双网环境下使用，不需要双网时保持空字符串。下面各服务的 xxx_BACKUP 同理。
     // 双网环境指政企单位内外网两种网络，IM 的备选地址见下面的 IM_SERVER_BACKUP_HOST。
     // 业务代码请用 Config.getAppServer() 等方法取地址，它们会按 IM 当前连接的网络在主备地址之间选。
@@ -67,16 +68,16 @@ export default class Config {
 
     // 组织结构服务地址，如果没有部署组织结构服务，或者不需要组织结构的话，可置为 ''
     // 组织结构项目：https://github.com/wildfirechat/organization-platform 或 https://gitee.com/wfchat/organization-platform
-    static ORGANIZATION_SERVER = 'https://org.wildfirechat.net';
+    static ORGANIZATION_SERVER = 'https://aiwork-im.lgdg.cc/org';
     static ORGANIZATION_SERVER_BACKUP = '';
 
     // 工作台地址，如果不需要工作台，请删除 pages.json 里面，WorkspacePage 相关配置
-    static WORKSPACE_URL = "https://open.wildfirechat.cn/work.html";
+    static WORKSPACE_URL = "https://aiwork-im.lgdg.cc/open/work.html";
     static WORKSPACE_URL_BACKUP = '';
 
     // 语音转文字（ASR）服务地址。不走 IM 协议栈，客户端直接 POST 语音的 remoteUrl 过去。
     // 置空则消息长按菜单不显示「语音转文字」。
-    static ASR_SERVER = 'https://app.wildfirechat.net/asr/api/recognize';
+    static ASR_SERVER = 'https://aiwork-im.lgdg.cc/asr/api/recognize';
     static ASR_SERVER_BACKUP = '';
 
     // 实时语音输入服务地址（asr-api 的实时识别接口）。配置后输入框右侧显示麦克风按钮，按住说话时也可以滑到「转文字」；置空则关闭。
@@ -84,7 +85,7 @@ export default class Config {
     // wf-voice 本身没有鉴权、不支持 wss，请勿暴露到公网。
     // 野火提供的测试服务会记录语音和识别出的文字，上线请部署自己的服务，参考 https://gitee.com/wfchat/asr-api
     // 目前只有鸿蒙端实现了（uni_modules/wfc-voice-input），Android / iOS 配了也不生效。
-    static ASR_STREAM_SERVER = 'wss://app.wildfirechat.net/asr/api/stream';
+    static ASR_STREAM_SERVER = 'wss://aiwork-im.lgdg.cc/asr/api/stream';
     static ASR_STREAM_SERVER_BACKUP = '';
 
     // 实时语音输入是否边说边出字。关闭时每说完一句才显示这句话；开启后服务端 CPU 占用更高，旧版 wf-voice 不支持（效果同关闭）。
@@ -92,18 +93,18 @@ export default class Config {
 
     // 群接龙服务地址。独立服务，不走 IM 协议栈，鉴权走 getAuthCode（见 api/authCodeApiClient.uts）。
     // 置空则群聊输入框的扩展面板不显示「群接龙」入口，接龙消息气泡也不再可点。
-    static COLLECTION_SERVER = 'https://jielong.wildfirechat.net';
+    static COLLECTION_SERVER = 'https://aiwork-im.lgdg.cc/collection';
     static COLLECTION_SERVER_BACKUP = '';
 
     // 群投票服务地址。独立服务，不走 IM 协议栈，鉴权走 getAuthCode（见 api/authCodeApiClient.uts）。
     // 置空则群聊输入框的扩展面板不显示「群投票」入口，投票消息气泡也不再可点。
-    static POLL_SERVER = 'https://poll.wildfirechat.net';
+    static POLL_SERVER = 'https://aiwork-im.lgdg.cc/poll';
     static POLL_SERVER_BACKUP = '';
 
     // 请仔细看注释
     // 仅仅是 HOST，没有 http 前缀，后面也没有端口
     // IM SERVER 的 host 地址，一定要和 APP_SERVER 对应起来，即 APP_SERVER 上配置的 im-server 和下面所配置的im-server 是同一个
-    static IM_SERVER_HOST = 'wildfirechat.net'/** 请仔细看上面的注释，仅仅是 HOST，没有 http 前缀，后面也没有端口 **/;
+    static IM_SERVER_HOST = 'aiwork-im.lgdg.cc'/** 请仔细看上面的注释，仅仅是 HOST，没有 http 前缀，后面也没有端口 **/;
 
     // IM 备选地址，仅专业版 IM 服务支持，一般用于政企单位内外网两种网络环境，不需要双网时保持空字符串。
     // 和 IM_SERVER_HOST 一样仅仅是 HOST（IP 或域名），端口单独配置。
@@ -142,7 +143,11 @@ export default class Config {
 
     // turn server 配置，音视频功能暂未迁移，保留配置
     // 双网环境下把备网的 turn 也加进来（主备各一条），否则备网下音视频连不通
-    static ICE_SERVERS: ICEServer[] = [new ICEServer('turn:turn.wildfirechat.net:3478', 'wfchat', 'wfchat123')];
+    // AIPLUS POC：两台 TURN 分别由入口 nginx 的 3478 / 3479 映射，互为备份（对齐 android-chat 的 Config.ICE_SERVERS）
+    static ICE_SERVERS: ICEServer[] = [
+        new ICEServer('turn:aiwork-im.lgdg.cc:3478', 'wfchat', 'WFpocTurn8Pass'),
+        new ICEServer('turn:aiwork-im.lgdg.cc:3479', 'wfchat', 'WFpocTurn8Pass')
+    ];
     static LANGUAGE = 'zh_CN';
 
     // 允许主动加入多人音视频通话
@@ -158,7 +163,8 @@ export default class Config {
     // 都不出现朋友圈入口。
     // ⚠️ 朋友圈依赖 `wfc.sendMomentsRequest`，目前只有鸿蒙端的原生插件导出了它，
     // android / iOS 的插件更新之前，那两端开着也会返回 254。
-    static ENABLE_MOMENTS = true;
+    // AIPLUS POC：不同步朋友圈功能，保持关闭。
+    static ENABLE_MOMENTS = false;
 
     // ---- 对讲(PTT) 相关配置，透传给 wfc-ptt-client 插件的 initClient ----
     // 是否支持双工模式，双工模式下，说话的时候，允许收听其他人的说话
