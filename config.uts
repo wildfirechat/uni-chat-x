@@ -121,9 +121,9 @@ export default class Config {
     // 且 IM 服务配置文件里的 http_port 必须配置为 443。
 
     // 是否使用 websocket 作为 IM 长连接
-    static IM_USE_WEBSOCKET = false;
+    static IM_USE_WEBSOCKET = true;
     // 是否开启 TLS（wss/https）。开启后协议栈的路由请求默认走 443 端口
-    static IM_USE_TLS = false;
+    static IM_USE_TLS = true;
     // TLS 是否跳过服务端证书校验。true 时只加密不校验，有中间人攻击风险，仅用于自签证书时临时验证连通性
     static IM_TLS_SKIP_VERIFY_CERT = true;
     // 额外信任的私有/自签证书，公签证书不需要配置。每个元素既可以是 PEM 内容（插件会落到应用私有目录再交给协议栈），
