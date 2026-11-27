@@ -13,6 +13,10 @@
             <text class="icomoon org-entry-arrow" :style="{ color: c.textTertiary, fontSize: iconPx(16) }">&#xf3d1;</text>
         </view>
 
+        <!-- 组织架构下的独立机器人分组：与组织入口并列，有数据才显示 -->
+        <RobotEntryView v-if="showRobotEntry" :show-checkbox="true" :checked="robotEntryChecked"
+            :indeterminate="robotEntryIndeterminate" @tap="pickRobots" />
+
         <!--
             已选头像 + 搜索框同处一条（对齐 flutter conversation 的 PickUserScreen）：
             头像横向滚动区限宽，输入框占剩下的部分。
@@ -70,12 +74,21 @@ import store, { pickState } from "@/store.uts";
 import Config from "@/config.uts";
 import NavBar from "@/pages/common/NavBar.uvue";
 import CheckableUserListView from "@/pages/user/CheckableUserListView.uvue";
+import RobotEntryView from "@/pages/contact/RobotEntryView.uvue";
 import UserInfo from "@/wfc/model/userInfo.uts";
 import wfc from "@/wfc/client/wfc.uts";
 import {
     currentPickUsersOptions, notifyPickedUsers,
-    pickOrganizationUsers, PickOrganizationUsersOptions
+    pickOrganizationUsers, PickOrganizationUsersOptions,
+    pickRobotUsers, PickRobotUsersOptions
 } from "@/common/picker.uts";
+import {
+    filterOrganizationRobotIds, isOrganizationRobot, organizationRobotById,
+    organizationRobotIdsOfUsers, organizationRobotSelectionStatus, organizationRobotState,
+    organizationRobotUserInfo, replaceOrganizationRobotUsers,
+    ROBOT_SELECTION_ALL, ROBOT_SELECTION_PARTIAL
+} from "@/common/organizationRobots.uts";
+import { OrganizationRobot } from "@/api/organizationModel.uts";
 import { anchorIdForCategory } from "@/common/pinyin.uts";
 import { toast } from "@/common/prompt.uts";
 import { t, t1 } from "@/i18n/i18n.uts";
@@ -90,8 +103,9 @@ defineOptions({
 const ANCHOR_PREFIX = 'pick-label-'
 /** NavBar 的固定栏高，见 pages/common/NavBar.uvue */
 const NAV_BAR_HEIGHT = 44
-/** .org-entry 的行高 */
+/** .org-entry / 机器人入口的行高 */
 const ORG_ENTRY_HEIGHT = 56
+const ROBOT_ENTRY_HEIGHT = 56
 /** .search-bar 的上下 padding 8 + .search-box 高 36 */
 const SEARCH_BAR_HEIGHT = 52
 
@@ -104,6 +118,21 @@ const pageTitle = ref<string>(t('pick.pick_contact'))
 const maxSelected = ref<number>(1024)
 const showOrganizationEntry = ref<boolean>(false)
 const showCategoryLabel = ref<boolean>(true)
+
+const organizationRobots = computed<OrganizationRobot[]>((): OrganizationRobot[] => organizationRobotState.robots)
+/** 页面参数允许显示机器人入口（移出群成员等场景会置 false） */
+const allowRobotEntry = ref<boolean>(true)
+const showRobotEntry = computed<boolean>((): boolean => {
+    return allowRobotEntry.value && organizationRobots.value.length > 0 && Config.getOrganizationServer() != ''
+})
+/** 已选用户里的机器人，用于入口的「全部/部分选中」状态和带进机器人列表的初始勾选 */
+const selectedRobotIds = computed<string[]>((): string[] => organizationRobotIdsOfUsers(pickState.users))
+const robotEntryChecked = computed<boolean>((): boolean => {
+    return organizationRobotSelectionStatus(pickState.users.map((u: UserInfo): string => u.uid)) == ROBOT_SELECTION_ALL
+})
+const robotEntryIndeterminate = computed<boolean>((): boolean => {
+    return organizationRobotSelectionStatus(pickState.users.map((u: UserInfo): string => u.uid)) == ROBOT_SELECTION_PARTIAL
+})
 const filterQuery = ref<string>('')
 
 const userListView = ref<ComponentPublicInstance | null>(null)
@@ -114,7 +143,8 @@ const statusBarHeight = ref<number>(0)
 
 /** 列表区顶边，索引条按它垂直居中 */
 const listTop = computed<number>((): number => {
-    const entry = showOrganizationEntry.value ? ORG_ENTRY_HEIGHT : 0
+    const entry = (showOrganizationEntry.value ? ORG_ENTRY_HEIGHT : 0)
+        + (showRobotEntry.value ? ROBOT_ENTRY_HEIGHT : 0)
     return statusBarHeight.value + NAV_BAR_HEIGHT + entry + SEARCH_BAR_HEIGHT
 })
 
@@ -202,6 +232,7 @@ onLoad((_options: OnLoadOptions) => {
         initialCheckedUsers.value = options.initialCheckedUsers;
         uncheckableUsers.value = options.uncheckableUsers;
         showCategoryLabel.value = options.showCategoryLabel;
+        allowRobotEntry.value = options.showRobotEntry;
         confirmTitle.value = options.confirmTitle;
         maxSelected.value = options.maxSelected;
         if (options.title != '') {
@@ -270,6 +301,29 @@ const scrollToTop = () => {
 }
 
 /**
+ * 机器人入口：把当前已选机器人和剩余可选额度带进去，回来后用机器人列表的最终选中集合
+ * 替换已选用户里的机器人部分。组织入口与机器人入口彼此独立，互不覆盖。
+ */
+const pickRobots = () => {
+    const remaining = maxSelected.value - (pickState.users.length - selectedRobotIds.value.length)
+    const disabledRobotIds: string[] = []
+    for (let i = 0; i < uncheckableUsers.value.length; i++) {
+        if (isOrganizationRobot(uncheckableUsers.value[i].uid)) {
+            disabledRobotIds.push(uncheckableUsers.value[i].uid)
+        }
+    }
+    const options = new PickRobotUsersOptions()
+    options.multiSelect = true
+    options.maxSelected = remaining > 0 ? remaining : 0
+    options.initialSelectedUserIds = selectedRobotIds.value.slice(0)
+    options.disabledUserIds = disabledRobotIds
+    options.successCB = (robotIds: string[]) => {
+        pickState.users = replaceOrganizationRobotUsers(pickState.users, robotIds)
+    }
+    pickRobotUsers(options)
+}
+
+/**
  * 从组织架构补选。把「还能选几个」和「已选/不可选」带过去，回来后按 uid 取 UserInfo 补进已选。
  * 对齐 flutter `_openOrganizationPicker`。
  */
@@ -294,6 +348,9 @@ const pickFromOrganization = () => {
     options.initialSelectedUserIds = selectedIds
     options.disabledUserIds = disabledIds
     options.successCB = (userIds: string[]) => {
+        // 组织页里也可能改动机器人勾选（根层级入口），先按它返回的机器人集合同步一次，
+        // 否则在组织页取消勾选的机器人会留在已选列表里
+        pickState.users = replaceOrganizationRobotUsers(pickState.users, filterOrganizationRobotIds(userIds))
         for (let i = 0; i < userIds.length; i++) {
             if (checkedUsers.value.length >= maxSelected.value) {
                 break
@@ -302,7 +359,13 @@ const pickFromOrganization = () => {
             if (pickState.users.findIndex((u: UserInfo): boolean => u.uid == uid) >= 0) {
                 continue
             }
-            store.pickOrUnpickUser(wfc.getUserInfo(uid, false))
+            // 组织页根层级的机器人也会以 employeeId 的形式回传，按 uid 区分后补 UserInfo
+            const robot = organizationRobotById(uid)
+            if (robot != null) {
+                store.pickOrUnpickUser(organizationRobotUserInfo(robot))
+            } else {
+                store.pickOrUnpickUser(wfc.getUserInfo(uid, false))
+            }
         }
     }
     pickOrganizationUsers(options)

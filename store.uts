@@ -25,6 +25,7 @@
 import { reactive } from 'vue'
 
 import ConnectionStatus from "./wfc/client/connectionStatus.uts";
+import { resetOrganizationRobotState } from "./common/organizationRobots.uts";
 import wfc from "./wfc/client/wfc.uts";
 import {
     onChannelInfosUpdate,
@@ -2798,6 +2799,8 @@ function _resetAllState(): void {
     resetSearchState();
     resetPickState();
     resetMiscState();
+    // 机器人列表是按公司缓存的，换账号/退出后不能留给下一个登录用户
+    resetOrganizationRobotState();
 }
 
 const store = new Store()

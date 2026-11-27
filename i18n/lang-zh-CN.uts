@@ -609,6 +609,10 @@ export default {
         "service_unavailable": "组织架构服务不可用",
         "reload": "重新加载"
     },
+    "robot": {
+        "title": "机器人",
+        "empty": "暂无机器人"
+    },
     "user": {
         "user_info": "用户信息",
         "wildfire_id": "野火号：{0}",

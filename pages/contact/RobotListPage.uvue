@@ -1,0 +1,212 @@
+<template>
+    <view class="robot-page" :style="{ backgroundColor: c.surface }">
+        <NavBar :title="t('robot.title')" :showBack="true" :rightText="rightText" @rightTextTap="onDone" />
+
+        <view v-if="robots.length == 0" class="state-container">
+            <text class="state-text" :style="{ fontSize: fontPx(14), color: c.textSecondary }">{{ t('robot.empty') }}</text>
+        </view>
+        <scroll-view v-else class="robot-list" direction="vertical" :show-scrollbar="false">
+            <view v-for="(robot, index) in robots" :key="index" class="robot-row"
+                :style="{ backgroundColor: c.surface, borderBottomColor: c.hairlineSoft, opacity: isDisabled(robot.robotId) ? 0.5 : 1 }"
+                :hover-class="isDisabled(robot.robotId) ? '' : pressedClass" hover-stay-time="80"
+                @tap="onRobotTap(robot)">
+                <round-checkbox v-if="selectMode && multiSelect" class="row-checkbox" :disabled="isDisabled(robot.robotId)"
+                    :checked="isChecked(robot.robotId)" />
+                <image class="row-portrait" :src="robot.portrait" :style="{ backgroundColor: c.inputBg }" />
+                <view class="row-text">
+                    <text class="row-title single-line"
+                        :style="{ fontSize: fontPx(16), color: c.textPrimary }">{{ robot.robotName }}</text>
+                </view>
+            </view>
+        </scroll-view>
+        <watermark-overlay />
+    </view>
+</template>
+
+<script setup lang="uts">
+/**
+ * 组织架构机器人列表。两种用法：
+ * - 浏览（联系人页入口）：点一行直接进单聊；
+ * - 选人（`?selectMode=1`，由 [common/picker.uts] 的 `pickRobotUsers` 打开）：
+ *   单选点一行即回传；多选带复选框和「确定(n)」。
+ *
+ * 机器人 UI 与组织树完全分开：这里只有机器人，不混部门/员工；组织内部也不会再出现
+ * 这个入口（由组织页根层级控制）。
+ */
+import NavBar from "@/pages/common/NavBar.uvue";
+import roundCheckbox from "@/components/round-checkbox/round-checkbox.uvue";
+import store from "@/store.uts";
+import { organizationRobotState } from "@/common/organizationRobots.uts";
+import { OrganizationRobot } from "@/api/organizationModel.uts";
+import {
+    clearPickRobotUsersOptions, currentPickRobotUsersOptions, notifyPickedRobotUsers
+} from "@/common/picker.uts";
+import { go2ConversationPage } from "@/common/nav.uts";
+import { toast } from "@/common/prompt.uts";
+import Conversation from "@/wfc/model/conversation.uts";
+import ConversationType from "@/wfc/model/conversationType.uts";
+import { t, t1 } from "@/i18n/i18n.uts";
+
+import { colors, AppColors, pressedRowClass } from "@/common/theme.uts";
+import { fontPx } from "@/common/layoutScale.uts";
+
+defineOptions({
+    name: "RobotListPage"
+})
+
+const c = computed<AppColors>((): AppColors => colors())
+const pressedClass = computed<string>((): string => pressedRowClass())
+
+const selectMode = ref<boolean>(false)
+const multiSelect = ref<boolean>(true)
+const maxSelected = ref<number>(1024)
+const selectedIds = ref<string[]>([] as string[])
+const disabledIds = ref<string[]>([] as string[])
+
+const robots = computed<OrganizationRobot[]>((): OrganizationRobot[] => organizationRobotState.robots)
+
+const rightText = computed<string>((): string => {
+    if (!selectMode.value || !multiSelect.value) {
+        return ''
+    }
+    const n = selectedIds.value.length
+    return n > 0 ? t('common.confirm') + '(' + n + ')' : t('common.confirm')
+})
+
+const isDisabled = (robotId: string): boolean => {
+    return disabledIds.value.indexOf(robotId) >= 0
+}
+
+const isChecked = (robotId: string): boolean => {
+    // 不可选的（已在群里等）按选中展示但不可取消，且不会进回调结果 —— 同组织页对 disabled 的处理
+    return selectedIds.value.indexOf(robotId) >= 0 || disabledIds.value.indexOf(robotId) >= 0
+}
+
+const finish = (ids: string[]) => {
+    const result = ids.slice(0)
+    uni.navigateBack({} as NavigateBackOptions)
+    notifyPickedRobotUsers(result)
+}
+
+const openConversation = (robot: OrganizationRobot) => {
+    const conversation = new Conversation(ConversationType.Single, robot.robotId, 0)
+    store.setCurrentConversation(conversation)
+    go2ConversationPage()
+}
+
+const onRobotTap = (robot: OrganizationRobot) => {
+    if (isDisabled(robot.robotId)) {
+        return
+    }
+    if (!selectMode.value || !multiSelect.value) {
+        // 浏览态直接进单聊；单选态点一行就把结果回传
+        if (selectMode.value) {
+            finish([robot.robotId])
+        } else {
+            openConversation(robot)
+        }
+        return
+    }
+
+    const ids = selectedIds.value.slice(0)
+    const index = ids.indexOf(robot.robotId)
+    if (index >= 0) {
+        ids.splice(index, 1)
+        selectedIds.value = ids
+        return
+    }
+    if (ids.length >= maxSelected.value) {
+        toast(t1('pick.max_user_limit', '' + maxSelected.value))
+        return
+    }
+    ids.push(robot.robotId)
+    selectedIds.value = ids
+}
+
+const onDone = () => {
+    if (!selectMode.value || !multiSelect.value) {
+        return
+    }
+    finish(selectedIds.value)
+}
+
+onLoad((options: OnLoadOptions) => {
+    const pickOptions = currentPickRobotUsersOptions()
+    if (options['selectMode'] == '1' && pickOptions != null) {
+        selectMode.value = true
+        multiSelect.value = pickOptions.multiSelect
+        maxSelected.value = pickOptions.maxSelected
+        selectedIds.value = pickOptions.initialSelectedUserIds.slice(0)
+        disabledIds.value = pickOptions.disabledUserIds.slice(0)
+    } else {
+        // 从联系人页直接进来时不要被上一次没走完的选人参数影响
+        clearPickRobotUsersOptions()
+        selectMode.value = false
+        multiSelect.value = true
+    }
+})
+
+onUnload(() => {
+    clearPickRobotUsersOptions()
+})
+</script>
+
+<style scoped>
+.robot-page {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    width: 100%;
+    overflow: hidden;
+}
+
+.robot-list {
+    flex: 1;
+}
+
+.robot-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 16px;
+    min-height: 56px;
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+}
+
+.row-checkbox {
+    margin-right: 12px;
+    flex-shrink: 0;
+}
+
+.row-portrait {
+    width: 40px;
+    height: 40px;
+    border-radius: 4px;
+    margin-right: 12px;
+    flex-shrink: 0;
+}
+
+.row-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 8px 0;
+}
+
+.row-title {
+    text-align: left;
+}
+
+.state-container {
+    padding: 40px 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.state-text {
+    text-align: center;
+}
+</style>

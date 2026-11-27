@@ -8,6 +8,7 @@ import pttClient from './wfc/ptt/pttClient.uts'
 import { initTheme, syncNativeTheme } from './common/theme.uts'
 import { initFontScale } from './common/layoutScale.uts'
 import { initAudioPlayMode } from './common/audioPlayMode.uts'
+import { initOrganizationRobots } from './common/organizationRobots.uts'
 
 onLaunch(() => {
     console.log("App Launch");
@@ -18,6 +19,8 @@ onLaunch(() => {
     initFontScale();
     // 语音消息走扬声器还是听筒，同样只读 storage（会话页标题栏的听筒标识依赖它）
     initAudioPlayMode();
+    // 组织架构机器人：先恢复上次的缓存，网络请求等登录/根公司拿到后再发
+    initOrganizationRobots();
 
     // 图标字体（原 css :before 方案 uni-app x 不支持，改为 loadFontFace + 文本内联 unicode）
     uni.loadFontFace({

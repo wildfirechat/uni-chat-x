@@ -4,6 +4,7 @@
             <input class="search-input" type="text" placeholder="搜索" v-model="filterQuery"
                 :style="{ borderColor: c.hairlineSoft, backgroundColor: c.surface, color: c.textPrimary }" />
         </view>
+        <RobotEntryView v-if="showRobotEntry" :show-divider="true" @tap="pickRobot" />
         <list-view class="user-list-container" direction="vertical">
             <UserListView :users="filteredUsers" :show-category-label="showCategoryLabel && filterQuery == ''"
                 :emit-click-event="true" @userClick="onClickUser" padding-left="20px" />
@@ -15,8 +16,16 @@
 <script setup lang="uts">
 import store from "@/store.uts";
 import UserListView from "../user/UserListView.uvue";
+import RobotEntryView from "@/pages/contact/RobotEntryView.uvue";
 import UserInfo from "@/wfc/model/userInfo.uts";
-import { currentPickUserOptions, notifyPickedUser, PickUserOptions } from "@/common/picker.uts";
+import {
+    currentPickUserOptions, notifyPickedUser, PickUserOptions,
+    pickRobotUsers, PickRobotUsersOptions
+} from "@/common/picker.uts";
+import {
+    organizationRobotById, organizationRobotState, organizationRobotUserInfo
+} from "@/common/organizationRobots.uts";
+import { OrganizationRobot } from "@/api/organizationModel.uts";
 
 import { colors, AppColors } from "@/common/theme.uts";
 defineOptions({
@@ -29,9 +38,15 @@ const filterQuery = ref<string>('')
 const users = ref<UserInfo[]>([] as UserInfo[])
 const showCategoryLabel = ref<boolean>(true)
 
+const organizationRobots = computed<OrganizationRobot[]>((): OrganizationRobot[] => organizationRobotState.robots)
+const allowRobotEntry = ref<boolean>(true)
+const showRobotEntry = computed<boolean>((): boolean => allowRobotEntry.value && organizationRobots.value.length > 0)
+
 // 参数整体留一份：确认框的标题/正文要在点人的时候才用得上。
 // 不放 ref —— 里面有函数字段，只是配置，不参与渲染。
 let pickOptions: PickUserOptions | null = null
+/** 机器人页返回后等转场结束再继续，退页时要清掉，避免再弹一次 */
+let pickRobotTimer = 0
 
 const filteredUsers = computed<UserInfo[]>((): UserInfo[] => {
     if (filterQuery.value != '') {
@@ -48,6 +63,7 @@ onLoad((_options: OnLoadOptions) => {
         pickOptions = options;
         users.value = options.users;
         showCategoryLabel.value = options.showCategoryLabel;
+        allowRobotEntry.value = options.showRobotEntry;
     }
 })
 
@@ -81,6 +97,39 @@ const onClickUser = (user: UserInfo) => {
         }
     } as ShowModalOptions)
 }
+
+/**
+ * 单选页的机器人入口：机器人列表返回的也是 userId，取出缓存的机器人资料拼成 UserInfo，
+ * 再走与普通联系人相同的点击/二次确认流程。机器人页先返回一级，这里等转场结束再继续，
+ * 否则 Android 上从选人页返回的 navigateBack 会和转场打架。
+ */
+const pickRobot = () => {
+    const options = new PickRobotUsersOptions()
+    options.multiSelect = false
+    options.maxSelected = 1
+    options.successCB = (robotIds: string[]) => {
+        if (robotIds.length == 0) {
+            return
+        }
+        const robot = organizationRobotById(robotIds[0])
+        if (robot == null) {
+            return
+        }
+        const user = organizationRobotUserInfo(robot)
+        pickRobotTimer = setTimeout(() => {
+            pickRobotTimer = 0
+            onClickUser(user)
+        }, 50)
+    }
+    pickRobotUsers(options)
+}
+
+onUnload(() => {
+    if (pickRobotTimer != 0) {
+        clearTimeout(pickRobotTimer)
+        pickRobotTimer = 0
+    }
+})
 </script>
 
 <style scoped>

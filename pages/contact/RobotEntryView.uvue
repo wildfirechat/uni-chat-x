@@ -1,0 +1,126 @@
+<template>
+    <view class="robot-entry"
+        :style="{ backgroundColor: c.surface, borderBottomColor: showDivider ? c.hairlineSoft : 'transparent', paddingLeft: paddingLeft, paddingRight: paddingRight }"
+        :hover-class="disabled ? '' : pressedClass" hover-stay-time="80" @tap="onTap">
+        <!--
+            「机器人」入口行。联系人和各个选人页共用：
+            - 图标用 ic_robot.png + accentSoft 的彩色底，和会话列表的头像完全分开；
+            - 选人页传 showCheckbox，配合 checked/indeterminate 显示全部/部分选中；
+            - 浏览入口不显示复选框，只显示右侧箭头。
+        -->
+        <round-checkbox v-if="showCheckbox" class="entry-checkbox" :checked="checked" :indeterminate="indeterminate"
+            :disabled="disabled" />
+        <view class="entry-icon-box" :style="{ backgroundColor: c.accentSoft }">
+            <image class="entry-icon" src="/static/image/icon/ic_robot.png" />
+        </view>
+        <view class="entry-text">
+            <text class="entry-title single-line" :class="fontClass(16)" :style="{ color: c.textPrimary }">{{ titleText }}</text>
+            <text v-if="subtitleText != ''" class="entry-subtitle single-line" :class="fontClass(12)"
+                :style="{ color: c.textSecondary }">{{ subtitleText }}</text>
+        </view>
+        <text v-if="showArrow" class="icomoon entry-arrow"
+            :style="{ color: c.textTertiary, fontSize: iconPx(16) }">&#xf3d1;</text>
+    </view>
+</template>
+
+<script setup lang="uts">
+import { colors, AppColors, pressedRowClass } from "@/common/theme.uts"
+import { fontClass, iconPx } from "@/common/layoutScale.uts"
+import { t } from "@/i18n/i18n.uts"
+import roundCheckbox from "@/components/round-checkbox/round-checkbox.uvue"
+
+defineOptions({
+    name: "RobotEntryView",
+    styleIsolation: 'app'
+})
+
+const c = computed<AppColors>((): AppColors => colors())
+const pressedClass = computed<string>((): string => pressedRowClass())
+
+const props = withDefaults(defineProps<{
+    title?: string
+    subtitle?: string
+    showCheckbox?: boolean
+    checked?: boolean
+    indeterminate?: boolean
+    disabled?: boolean
+    showArrow?: boolean
+    showDivider?: boolean
+    paddingLeft?: string
+    paddingRight?: string
+}>(), {
+    title: '',
+    subtitle: '',
+    showCheckbox: false,
+    checked: false,
+    indeterminate: false,
+    disabled: false,
+    showArrow: true,
+    showDivider: true,
+    paddingLeft: '16px',
+    paddingRight: '16px'
+})
+
+const emit = defineEmits(['tap'])
+
+const titleText = computed<string>((): string => props.title != '' ? props.title : t('robot.title'))
+const subtitleText = computed<string>((): string => props.subtitle)
+
+const onTap = () => {
+    if (props.disabled) {
+        return
+    }
+    emit('tap')
+}
+</script>
+
+<style scoped>
+.robot-entry {
+    width: 100%;
+    height: 56px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+}
+
+.entry-checkbox {
+    margin-right: 12px;
+}
+
+/* 彩色底：机器人图标本身是蓝色的，配 accentSoft 的浅蓝底，既区分于会话头像，
+ * 又不会在深色主题下变成一块突兀的亮色（accentSoft 在深色下是半透明蓝）。 */
+.entry-icon-box {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.entry-icon {
+    width: 26px;
+    height: 26px;
+}
+
+.entry-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 8px 12px;
+}
+
+.entry-title,
+.entry-subtitle {
+    text-align: left;
+}
+
+.entry-arrow {
+    flex-shrink: 0;
+}
+</style>

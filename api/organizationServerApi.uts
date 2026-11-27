@@ -5,10 +5,10 @@ import OrganizationServerError from "./organizationServerError.uts";
 import UserInfo from "../wfc/model/userInfo.uts";
 import { redirectMediaUrl } from '../common/mediaUrlRedirector.uts';
 import {
-    Organization, Employee, OrganizationEx, EmployeeEx,
+    Organization, Employee, OrganizationEx, EmployeeEx, OrganizationRobot,
     organizationListFromJson, employeeListFromJson,
     organizationExFromJson, employeeExFromJson, toJsonObject,
-    employeeDefaultPortrait
+    employeeDefaultPortrait, robotListFromJson
 } from "./organizationModel.uts";
 
 /** 组织通讯录服务的「没有登录」，token 过期或服务重启后会返回它（HTTP 仍是 200） */
@@ -66,6 +66,14 @@ export class OrganizationServerApi {
         return this._post('/api/organization/root', {} as UTSJSONObject);
     }
 
+    /**
+     * 某个根公司下的组织架构机器人。服务端按 sort 升序返回，解析时再兜一次排序。
+     * 对齐 iOS `OrgService.getCompanyRobots` / flutter 的组织服务封装。
+     */
+    getCompanyRobots(companyId: number): Promise<any | null> {
+        return this._post('/api/company/robots', { companyId: companyId } as UTSJSONObject);
+    }
+
     getRelationShip(employeeId: string): Promise<any | null> {
         return this._post('/api/relationship/employee', { employeeId: employeeId } as UTSJSONObject);
     }
@@ -113,6 +121,10 @@ export class OrganizationServerApi {
 
     getRootOrganizationList(): Promise<Organization[]> {
         return this.getRootOrganization().then((res): Organization[] => organizationListFromJson(res))
+    }
+
+    getCompanyRobotList(companyId: number): Promise<OrganizationRobot[]> {
+        return this.getCompanyRobots(companyId).then((res): OrganizationRobot[] => robotListFromJson(res))
     }
 
     getOrganizationExInfo(orgId: number): Promise<OrganizationEx | null> {

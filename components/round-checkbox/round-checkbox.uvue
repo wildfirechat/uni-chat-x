@@ -1,6 +1,8 @@
 <template>
     <view class="round-checkbox" :style="boxStyle">
-        <text v-if="checked" class="check-icon" :style="{ color: c.onAccent }">&#xf122;</text>
+        <!-- 部分选中画减号，避免入口在「全选/未选」之间二选一时看起来是没选 -->
+        <text v-if="indeterminate" class="check-icon" :style="{ color: c.onAccent }">&#xf209;</text>
+        <text v-else-if="checked" class="check-icon" :style="{ color: c.onAccent }">&#xf122;</text>
     </view>
 </template>
 
@@ -20,21 +22,25 @@ defineOptions({
 const c = computed<AppColors>((): AppColors => colors())
 const props = withDefaults(defineProps<{
     checked?: boolean
+    /** 部分选中：画减号，底色与选中一致 */
+    indeterminate?: boolean
     disabled?: boolean
 }>(), {
     checked: false,
+    indeterminate: false,
     disabled: false
 })
 
 // 四个状态的底色/描边都要跟主题走，所以合成一个 :style 而不是切 class
 const boxStyle = computed<Map<string, string>>((): Map<string, string> => {
     const colorSet = colors()
+    const selected = props.checked || props.indeterminate
     let bg = colorSet.surface
     let border = colorSet.hairline
     if (props.disabled) {
-        bg = props.checked ? colorSet.textTertiary : colorSet.buttonSecondaryBg
+        bg = selected ? colorSet.textTertiary : colorSet.buttonSecondaryBg
         border = colorSet.hairline
-    } else if (props.checked) {
+    } else if (selected) {
         bg = colorSet.accent
         border = colorSet.accent
     }

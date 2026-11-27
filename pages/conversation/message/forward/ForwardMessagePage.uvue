@@ -33,6 +33,11 @@
             这也是 ConversationListPage 的写法，v-for 的每一项只放一个组件。
         -->
         <list-view class="target-list" direction="vertical">
+            <!-- 组织架构机器人入口：与创建群聊、最近聊天分开，放在最外层 -->
+            <list-item v-if="showRobotEntry" class="target-row-item">
+                <RobotEntryView @tap="openRobotPicker" />
+            </list-item>
+
             <!-- 创建群聊入口 -->
             <list-item v-if="!searching" class="target-row-item" @tap="onCreateGroupTap">
                 <view class="create-group" :style="{ backgroundColor: c.surface }">
@@ -124,6 +129,7 @@ import Config from "@/config.uts";
 import NavBar from "@/pages/common/NavBar.uvue";
 import ForwardTargetItemView from "./ForwardTargetItemView.uvue";
 import ForwardConfirmationSheet from "./ForwardConfirmationSheet.uvue";
+import RobotEntryView from "@/pages/contact/RobotEntryView.uvue";
 import ForwardType from "./ForwardType.uts";
 import Conversation from "@/wfc/model/conversation.uts";
 import ConversationInfo from "@/wfc/model/conversationInfo.uts";
@@ -133,7 +139,9 @@ import GroupType from "@/wfc/model/groupType.uts";
 import UserInfo from "@/wfc/model/userInfo.uts";
 import Message from "@/wfc/messages/message.uts";
 import { currentForwardOptions, clearForwardOptions } from "@/common/forward.uts";
-import { pickUsers, PickUsersOptions } from "@/common/picker.uts";
+import { pickUsers, PickUsersOptions, pickRobotUsers, PickRobotUsersOptions } from "@/common/picker.uts";
+import { organizationRobotIdSet, organizationRobotState } from "@/common/organizationRobots.uts";
+import { OrganizationRobot } from "@/api/organizationModel.uts";
 import { toast } from "@/common/prompt.uts";
 import { t, t1 } from "@/i18n/i18n.uts";
 
@@ -224,6 +232,9 @@ watch(pickedConversations, (newList: Conversation[], oldList: Conversation[]) =>
 })
 
 const searching = computed<boolean>((): boolean => searchText.value != '')
+
+const organizationRobots = computed<OrganizationRobot[]>((): OrganizationRobot[] => organizationRobotState.robots)
+const showRobotEntry = computed<boolean>((): boolean => !searching.value && organizationRobots.value.length > 0)
 
 const createGroupLabel = computed<string>((): string => t('forward.create_group_chat'))
 const recentChatsLabel = computed<string>((): string => t('forward.recent_chats'))
@@ -391,6 +402,57 @@ const onMembersPicked = (users: UserInfo[]) => {
             creatingGroup.value = false
             toast(t1('forward.create_group_fail', '' + errorCode))
         })
+}
+
+/** 已选会话里的机器人 id，带进机器人列表作为初始勾选 */
+const selectedRobotConversationIds = (): string[] => {
+    const robotIds = organizationRobotIdSet()
+    const result: string[] = []
+    for (let i = 0; i < pickState.conversations.length; i++) {
+        const conversation = pickState.conversations[i]
+        if (conversation.type == ConversationType.Single && robotIds.has(conversation.target)
+            && result.indexOf(conversation.target) < 0) {
+            result.push(conversation.target)
+        }
+    }
+    return result
+}
+
+/**
+ * 转发选目标也支持直接转给机器人：多选态把机器人会话合并进已选会话，
+ * 单选态选完直接弹转发确认框。机器人列表返回的仍是 userId。
+ */
+const openRobotPicker = () => {
+    const options = new PickRobotUsersOptions()
+    options.multiSelect = isMultiSelect.value
+    options.maxSelected = 1024
+    options.initialSelectedUserIds = isMultiSelect.value ? selectedRobotConversationIds() : ([] as string[])
+    options.successCB = (robotIds: string[]) => {
+        if (isMultiSelect.value) {
+            const allRobotIds = organizationRobotIdSet()
+            const updated: Conversation[] = []
+            for (let i = 0; i < pickState.conversations.length; i++) {
+                const conversation = pickState.conversations[i]
+                if (conversation.type == ConversationType.Single && allRobotIds.has(conversation.target)) {
+                    continue
+                }
+                updated.push(conversation)
+            }
+            for (let i = 0; i < robotIds.length; i++) {
+                updated.push(new Conversation(ConversationType.Single, robotIds[i], 0))
+            }
+            pickState.conversations = updated
+        } else {
+            if (robotIds.length == 0) {
+                return
+            }
+            const target = new Conversation(ConversationType.Single, robotIds[0], 0)
+            setTimeout(() => {
+                showConfirmationSheet([target])
+            }, 50)
+        }
+    }
+    pickRobotUsers(options)
 }
 
 /** 建群走微信的做法：选完成员建群，回到本页，再由确认弹窗完成转发 */
