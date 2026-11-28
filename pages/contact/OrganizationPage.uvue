@@ -70,10 +70,8 @@
                 </view>
             </template>
 
-            <!-- 正常态：根层级的机器人入口（独立于组织树）+ 下级部门 + 本部门成员 -->
+            <!-- 正常态：下级部门 + 本部门成员 -->
             <template v-else>
-                <RobotEntryView v-if="showRobotEntry" :show-checkbox="true" :checked="robotEntryChecked"
-                    :indeterminate="robotEntryIndeterminate" @tap="openRobotList" />
                 <view v-if="subOrganizations.length == 0 && employees.length == 0" class="state-container">
                     <text class="state-text" :style="{ fontSize: fontPx(14), color: c.textSecondary }">{{ t('organization.no_sub_or_member') }}</text>
                 </view>
@@ -143,17 +141,11 @@ import store from "@/store.uts";
 import wfc from "@/wfc/client/wfc.uts";
 import UserInfo from "@/wfc/model/userInfo.uts";
 import organizationServerApi from "@/api/organizationServerApi.uts";
-import { Organization, Employee, OrganizationEx, OrganizationRobot } from "@/api/organizationModel.uts";
-import RobotEntryView from "./RobotEntryView.uvue";
+import { Organization, Employee, OrganizationEx } from "@/api/organizationModel.uts";
 import {
-    currentPickOrganizationUsersOptions, notifyPickedOrganizationUsers,
-    pickRobotUsers, PickRobotUsersOptions
+    currentPickOrganizationUsersOptions, notifyPickedOrganizationUsers
 } from "@/common/picker.uts";
-import {
-    filterOrganizationRobotIds, isOrganizationRobot, loadOrganizationRobots,
-    organizationRobotSelectionStatus, organizationRobotState,
-    ROBOT_SELECTION_ALL, ROBOT_SELECTION_PARTIAL
-} from "@/common/organizationRobots.uts";
+import { loadOrganizationRobots } from "@/common/organizationRobots.uts";
 import { toast } from "@/common/prompt.uts";
 import { t, t1 } from "@/i18n/i18n.uts";
 
@@ -184,23 +176,6 @@ const errorMessage = ref<string>('')
 const searchQuery = ref<string>('')
 const searchResults = ref<Employee[]>([] as Employee[])
 let searchDebounceTimer = 0
-
-const organizationRobots = computed<OrganizationRobot[]>((): OrganizationRobot[] => organizationRobotState.robots)
-
-/** 机器人只在选人模式的根层级出现，进入部门内部就收起（对齐 iOS `mergeOrgAndEmps`） */
-const showRobotEntry = computed<boolean>((): boolean => {
-    return selectMode.value && pathList.value.length == 1 && organizationRobots.value.length > 0
-})
-
-const selectedRobotIds = computed<string[]>((): string[] => filterOrganizationRobotIds(selectedIds.value))
-
-const robotEntryChecked = computed<boolean>((): boolean => {
-    return organizationRobotSelectionStatus(selectedIds.value) == ROBOT_SELECTION_ALL
-})
-
-const robotEntryIndeterminate = computed<boolean>((): boolean => {
-    return organizationRobotSelectionStatus(selectedIds.value) == ROBOT_SELECTION_PARTIAL
-})
 
 const canGoUpInHierarchy = computed<boolean>((): boolean => pathList.value.length > 1)
 
@@ -300,35 +275,6 @@ const reload = () => {
         })
 }
 
-
-/**
- * 从根层级补选机器人：带回当前已选机器人，回来后只替换选中结果里的机器人部分。
- * 与员工选择共用 maxSelected 上限，非机器人已选人数要先从额度里扣掉。
- */
-const openRobotList = () => {
-    const remaining = maxSelected.value - (selectedIds.value.length - selectedRobotIds.value.length)
-    const disabledRobotIds: string[] = []
-    for (let i = 0; i < disabledIds.value.length; i++) {
-        if (isOrganizationRobot(disabledIds.value[i])) {
-            disabledRobotIds.push(disabledIds.value[i])
-        }
-    }
-    const options = new PickRobotUsersOptions()
-    options.multiSelect = true
-    options.maxSelected = remaining > 0 ? remaining : 0
-    options.initialSelectedUserIds = selectedRobotIds.value.slice(0)
-    options.disabledUserIds = disabledRobotIds
-    options.successCB = (robotIds: string[]) => {
-        const kept: string[] = []
-        for (let i = 0; i < selectedIds.value.length; i++) {
-            if (!isOrganizationRobot(selectedIds.value[i])) {
-                kept.push(selectedIds.value[i])
-            }
-        }
-        selectedIds.value = kept.concat(robotIds)
-    }
-    pickRobotUsers(options)
-}
 
 onLoad((options: OnLoadOptions) => {
     selectMode.value = options['selectMode'] == '1'

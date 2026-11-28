@@ -84,8 +84,10 @@ const isChecked = (robotId: string): boolean => {
 
 const finish = (ids: string[]) => {
     const result = ids.slice(0)
-    uni.navigateBack({} as NavigateBackOptions)
+    // 先回调再返回：uni.navigateBack 会触发 onUnload，onUnload 会清空 pickRobotUsersOptions，
+    // 如果先返回再 notify，回调参数已经被清空，选中结果会丢失
     notifyPickedRobotUsers(result)
+    uni.navigateBack({} as NavigateBackOptions)
 }
 
 const openConversation = (robot: OrganizationRobot) => {

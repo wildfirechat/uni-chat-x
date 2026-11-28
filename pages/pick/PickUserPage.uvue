@@ -14,8 +14,7 @@
         </view>
 
         <!-- 组织架构下的独立机器人分组：与组织入口并列，有数据才显示 -->
-        <RobotEntryView v-if="showRobotEntry" :show-checkbox="true" :checked="robotEntryChecked"
-            :indeterminate="robotEntryIndeterminate" @tap="pickRobots" />
+        <RobotEntryView v-if="showRobotEntry" @tap="pickRobots" />
 
         <!--
             已选头像 + 搜索框同处一条（对齐 flutter conversation 的 PickUserScreen）：
@@ -83,10 +82,8 @@ import {
     pickRobotUsers, PickRobotUsersOptions
 } from "@/common/picker.uts";
 import {
-    filterOrganizationRobotIds, isOrganizationRobot, organizationRobotById,
-    organizationRobotIdsOfUsers, organizationRobotSelectionStatus, organizationRobotState,
-    organizationRobotUserInfo, replaceOrganizationRobotUsers,
-    ROBOT_SELECTION_ALL, ROBOT_SELECTION_PARTIAL
+    isOrganizationRobot, organizationRobotIdsOfUsers, organizationRobotState,
+    replaceOrganizationRobotUsers
 } from "@/common/organizationRobots.uts";
 import { OrganizationRobot } from "@/api/organizationModel.uts";
 import { anchorIdForCategory } from "@/common/pinyin.uts";
@@ -125,14 +122,8 @@ const allowRobotEntry = ref<boolean>(true)
 const showRobotEntry = computed<boolean>((): boolean => {
     return allowRobotEntry.value && organizationRobots.value.length > 0 && Config.getOrganizationServer() != ''
 })
-/** 已选用户里的机器人，用于入口的「全部/部分选中」状态和带进机器人列表的初始勾选 */
+/** 已选用户里的机器人，用于带进机器人列表的初始勾选 */
 const selectedRobotIds = computed<string[]>((): string[] => organizationRobotIdsOfUsers(pickState.users))
-const robotEntryChecked = computed<boolean>((): boolean => {
-    return organizationRobotSelectionStatus(pickState.users.map((u: UserInfo): string => u.uid)) == ROBOT_SELECTION_ALL
-})
-const robotEntryIndeterminate = computed<boolean>((): boolean => {
-    return organizationRobotSelectionStatus(pickState.users.map((u: UserInfo): string => u.uid)) == ROBOT_SELECTION_PARTIAL
-})
 const filterQuery = ref<string>('')
 
 const userListView = ref<ComponentPublicInstance | null>(null)
@@ -336,11 +327,15 @@ const pickFromOrganization = () => {
     const selectedIds: string[] = []
     const picked = pickState.users
     for (let i = 0; i < picked.length; i++) {
-        selectedIds.push(picked[i].uid)
+        if (!isOrganizationRobot(picked[i].uid)) {
+            selectedIds.push(picked[i].uid)
+        }
     }
     const disabledIds: string[] = []
     for (let i = 0; i < uncheckableUsers.value.length; i++) {
-        disabledIds.push(uncheckableUsers.value[i].uid)
+        if (!isOrganizationRobot(uncheckableUsers.value[i].uid)) {
+            disabledIds.push(uncheckableUsers.value[i].uid)
+        }
     }
 
     const options = new PickOrganizationUsersOptions()
@@ -348,9 +343,6 @@ const pickFromOrganization = () => {
     options.initialSelectedUserIds = selectedIds
     options.disabledUserIds = disabledIds
     options.successCB = (userIds: string[]) => {
-        // 组织页里也可能改动机器人勾选（根层级入口），先按它返回的机器人集合同步一次，
-        // 否则在组织页取消勾选的机器人会留在已选列表里
-        pickState.users = replaceOrganizationRobotUsers(pickState.users, filterOrganizationRobotIds(userIds))
         for (let i = 0; i < userIds.length; i++) {
             if (checkedUsers.value.length >= maxSelected.value) {
                 break
@@ -359,13 +351,7 @@ const pickFromOrganization = () => {
             if (pickState.users.findIndex((u: UserInfo): boolean => u.uid == uid) >= 0) {
                 continue
             }
-            // 组织页根层级的机器人也会以 employeeId 的形式回传，按 uid 区分后补 UserInfo
-            const robot = organizationRobotById(uid)
-            if (robot != null) {
-                store.pickOrUnpickUser(organizationRobotUserInfo(robot))
-            } else {
-                store.pickOrUnpickUser(wfc.getUserInfo(uid, false))
-            }
+            store.pickOrUnpickUser(wfc.getUserInfo(uid, false))
         }
     }
     pickOrganizationUsers(options)
