@@ -29,6 +29,11 @@ export class PickUsersOptions {
      * 这一行点了也拉不到数据，不如不放（同 §M2「宁可不放入口」）。
      */
     showOrganizationEntry = true
+    /**
+     * 是否显示「机器人」入口。默认显示（选人/发起聊天/拉群/转发/@ 等场景都应该能选到机器人），
+     * 只在「只能从群成员里选」的场景（移出群成员、设管理员、禁言、群通话邀请）里关掉。
+     */
+    showRobotEntry = true
     successCB: ((users: UserInfo[]) => void) | null = null
 }
 
@@ -53,6 +58,8 @@ export class PickUserOptions {
      * 是在赌时间（之前 50ms→300ms 都不稳）。鸿蒙的 dialog 实现不一样，所以只有 Android 复现。
      */
     confirmDialogContent: ((user: UserInfo) => string) | null = null
+    /** 是否显示「机器人」入口；转让群主这类只能从群成员里选的场景置 false */
+    showRobotEntry = true
     successCB: ((user: UserInfo) => void) | null = null
 }
 
@@ -146,6 +153,54 @@ export function currentPickOrganizationUsersOptions(): PickOrganizationUsersOpti
 export function notifyPickedOrganizationUsers(userIds: string[]): void {
     const options = pickOrganizationUsersOptions
     pickOrganizationUsersOptions = null
+    if (options != null) {
+        options.successCB?.(userIds)
+    }
+}
+
+/**
+ * 从组织架构机器人列表里选人。与 [PickOrganizationUsersOptions] 一样走模块级暂存，
+ * 因为 uni 侧没有「等页面返回值」。
+ *
+ * 机器人列表在选人界面里是**独立入口**：组织架构根层级能点进去，进入组织内部就不显示
+ * （对齐 iOS `WFCUSeletedUserViewController.mergeOrgAndEmps`）。
+ */
+export class PickRobotUsersOptions {
+    /** true 多选（带「确定(n)」），false 单选（点一行直接回调） */
+    multiSelect = true
+    /** 还能再选几个；只约束新增，取消勾选任何时候都放行 */
+    maxSelected = 1024
+    /** 已经选中的机器人，进去后显示为勾选 */
+    initialSelectedUserIds: string[] = []
+    /** 不可选（已在群里等），显示为勾选且不可取消 */
+    disabledUserIds: string[] = []
+    successCB: ((userIds: string[]) => void) | null = null
+}
+
+let pickRobotUsersOptions: PickRobotUsersOptions | null = null
+
+export function pickRobotUsers(options: PickRobotUsersOptions): void {
+    pickRobotUsersOptions = options
+    uni.navigateTo({
+        url: '/pages/contact/RobotListPage?selectMode=1',
+        fail: (err) => {
+            console.log('nav to RobotListPage err', err)
+            pickRobotUsersOptions = null
+        }
+    } as NavigateToOptions)
+}
+
+export function currentPickRobotUsersOptions(): PickRobotUsersOptions | null {
+    return pickRobotUsersOptions
+}
+
+export function clearPickRobotUsersOptions(): void {
+    pickRobotUsersOptions = null
+}
+
+export function notifyPickedRobotUsers(userIds: string[]): void {
+    const options = pickRobotUsersOptions
+    pickRobotUsersOptions = null
     if (options != null) {
         options.successCB?.(userIds)
     }

@@ -841,6 +841,8 @@ const showPickGroupMemberToVoipModal = (audioOnly: boolean) => {
     options.users = groupMemberUserInfos.value
     options.confirmTitle = '确定'
     options.showCategoryLabel = false
+    // 群通话只能邀请群成员，机器人没有音视频能力
+    options.showRobotEntry = false
     options.successCB = (users: UserInfo[]): void => {
         const ids: string[] = []
         for (let i = 0; i < users.length; i++) {

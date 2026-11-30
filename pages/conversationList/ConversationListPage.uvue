@@ -39,6 +39,7 @@ import ConnectionStatus from "../../wfc/client/connectionStatus.uts";
 import ConversationInfo from "../../wfc/model/conversationInfo.uts";
 import { getItem } from "../util/storageHelper.uts";
 import organizationServerApi from "../../api/organizationServerApi.uts";
+import { ensureOrganizationRobotsLoaded } from "@/common/organizationRobots.uts";
 import { go2ConversationPage } from "../../common/nav.uts";
 import { getTouchPoint } from "../../common/touch.uts";
 import { PopupMenuItem } from "../../common/popupMenu.uts";
@@ -165,6 +166,8 @@ watch(connectionStatus, (newValue: number, _oldValue: number) => {
         organizationServerApi.login()
             .then((r): void => {
                 console.log('org login success')
+                // 登录成功后再拉根公司 → 组织架构机器人（本次启动只成功请求一次）
+                ensureOrganizationRobotsLoaded()
             })
             .catch((reason): void => {
                 console.log('org login fail')

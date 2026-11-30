@@ -142,7 +142,10 @@ import wfc from "@/wfc/client/wfc.uts";
 import UserInfo from "@/wfc/model/userInfo.uts";
 import organizationServerApi from "@/api/organizationServerApi.uts";
 import { Organization, Employee, OrganizationEx } from "@/api/organizationModel.uts";
-import { currentPickOrganizationUsersOptions, notifyPickedOrganizationUsers } from "@/common/picker.uts";
+import {
+    currentPickOrganizationUsersOptions, notifyPickedOrganizationUsers
+} from "@/common/picker.uts";
+import { loadOrganizationRobots } from "@/common/organizationRobots.uts";
 import { toast } from "@/common/prompt.uts";
 import { t, t1 } from "@/i18n/i18n.uts";
 
@@ -223,8 +226,27 @@ const loadOrganization = (org: Organization) => {
         })
 }
 
+/** 根部门加载成功后的统一处理：进第一个根部门，并按所有根公司拉机器人 */
+const applyRootOrganizations = (orgs: Organization[]) => {
+    if (orgs.length == 0) {
+        loading.value = false
+        errorMessage.value = t('organization.no_data')
+        return
+    }
+    // 机器人按根公司请求；这里可能不止一个根部门，但页面本身只进第一个（与 flutter 一致）
+    const companyIds: number[] = []
+    for (let i = 0; i < orgs.length; i++) {
+        if (orgs[i].id > 0 && companyIds.indexOf(orgs[i].id) < 0) {
+            companyIds.push(orgs[i].id)
+        }
+    }
+    loadOrganizationRobots(companyIds)
+    pathList.value = [orgs[0]]
+    loadOrganization(orgs[0])
+}
+
 /**
- * 进页面先拉根部门。组织服务的 authToken 是登录后由 ConversationListPage 换的，
+ * 拉根部门。组织服务的 authToken 是登录后由 ConversationListPage 换的，
  * 这里再兜一次 login()，避免用户直接从选人页进来时 token 还没拿到。
  */
 const reload = () => {
@@ -232,27 +254,14 @@ const reload = () => {
     errorMessage.value = ''
     organizationServerApi.getRootOrganizationList()
         .then((orgs: Organization[]): void => {
-            loading.value = false
-            if (orgs.length == 0) {
-                errorMessage.value = t('organization.no_data')
-                return
-            }
-            // 与 flutter 一致：只支持单个根部门，直接进根部门内部
-            pathList.value = [orgs[0]]
-            loadOrganization(orgs[0])
+            applyRootOrganizations(orgs)
         })
         .catch((_err): void => {
             organizationServerApi.login()
                 .then((_r): void => {
                     organizationServerApi.getRootOrganizationList()
                         .then((orgs: Organization[]): void => {
-                            loading.value = false
-                            if (orgs.length == 0) {
-                                errorMessage.value = t('organization.no_data')
-                                return
-                            }
-                            pathList.value = [orgs[0]]
-                            loadOrganization(orgs[0])
+                            applyRootOrganizations(orgs)
                         })
                         .catch((_e): void => {
                             loading.value = false

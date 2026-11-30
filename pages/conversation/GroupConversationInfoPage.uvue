@@ -315,8 +315,10 @@ const removeMembers = () => {
     options.users = store.getGroupMemberUserInfos(gid, false)
     options.confirmTitle = t('common.remove')
     options.showCategoryLabel = false
-    // 群成员本来就不在组织架构这条线上，flutter 这里也关掉了组织入口
+    // 群成员本来就不在组织架构这条线上，flutter 这里也关掉了组织入口；
+    // 机器人也不是群成员，不能作为「移出群成员」的候选
     options.showOrganizationEntry = false
+    options.showRobotEntry = false
     options.successCB = (users: UserInfo[]) => {
         const ids: string[] = []
         for (let i = 0; i < users.length; i++) {
@@ -453,6 +455,8 @@ const transferGroup = () => {
     const options = new PickUserOptions()
     options.users = candidates
     options.showCategoryLabel = false
+    // 只能转让给群成员，机器人不在候选里
+    options.showRobotEntry = false
     options.confirmTitle = t('common.confirm')
     options.successCB = (user: UserInfo) => {
         wfc.transferGroup(gid, user.uid, [0], null, () => {

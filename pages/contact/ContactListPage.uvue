@@ -31,6 +31,10 @@
                 </view>
             </list-item>
             <OrganizationListView />
+            <!-- 组织架构下的独立「机器人」入口：有数据才显示，和组织树节点/会话列表头像分开 -->
+            <list-item v-if="showRobotEntry">
+                <RobotEntryView :show-divider="false" @tap="showRobots" />
+            </list-item>
             <template v-if="expandFriendList">
                 <list-item v-for="(item, itemIndex) in contactListItems" :id="item.anchorId" :key="itemIndex" class="contact-user-row">
                     <view v-if="item.isLabel" class="user-label" :style="{ paddingLeft: '10px', backgroundColor: c.sectionGap }">
@@ -66,7 +70,10 @@
 import store, { contactState } from "../../store.uts";
 import UserInfo from "../../wfc/model/userInfo.uts";
 import OrganizationListView from "./OrganizationListView.uvue";
+import RobotEntryView from "./RobotEntryView.uvue";
 import NavBar from "../common/NavBar.uvue";
+import { organizationRobotState } from "@/common/organizationRobots.uts";
+import { OrganizationRobot } from "@/api/organizationModel.uts";
 
 import { colors, AppColors, pressedRowClass } from "@/common/theme.uts";
 import { fontClass } from "@/common/layoutScale.uts";
@@ -102,6 +109,10 @@ const channelCount = computed<number>((): number => {
 const expandFriendList = computed<boolean>((): boolean => {
     return contactState.expandFriendList
 })
+
+const organizationRobots = computed<OrganizationRobot[]>((): OrganizationRobot[] => organizationRobotState.robots)
+
+const showRobotEntry = computed<boolean>((): boolean => organizationRobots.value.length > 0)
 
 const allContacts = computed<UserInfo[]>((): UserInfo[] => {
     return contactState.favContactList.concat(contactState.friendList)
@@ -343,6 +354,15 @@ const showGroups = () => {
         url: '/pages/contact/GroupListPage',
         fail: (err) => {
             console.log('nav to GroupListPage err', err);
+        }
+    } as NavigateToOptions);
+}
+
+const showRobots = () => {
+    uni.navigateTo({
+        url: '/pages/contact/RobotListPage',
+        fail: (err) => {
+            console.log('nav to RobotListPage err', err);
         }
     } as NavigateToOptions);
 }

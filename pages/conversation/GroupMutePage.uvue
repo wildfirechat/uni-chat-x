@@ -158,6 +158,8 @@ const pickMembers = (targetType: number, title: string, action: (ids: string[]) 
     options.users = candidates
     options.initialCheckedUsers = checked
     options.uncheckableUsers = checked
+    // 候选只能是群成员，机器人不能禁言
+    options.showRobotEntry = false
     options.showCategoryLabel = false
     options.confirmTitle = title
     options.successCB = (users: UserInfo[]) => {

@@ -118,6 +118,14 @@
             }
         },
         {
+            "path": "pages/contact/RobotListPage",
+            "style": {
+                "navigationBarTitleText": "机器人",
+                "navigationStyle": "custom",
+                "disableScroll": true
+            }
+        },
+        {
             "path": "pages/contact/ChannelListPage",
             "style": {
                 "navigationBarTitleText": "频道列表",

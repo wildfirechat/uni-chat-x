@@ -1,0 +1,344 @@
+/**
+ * 组织架构机器人：缓存、加载、选人辅助。
+ *
+ * 对齐 iOS `WFCUOrganizationCache.orgRobots`（`loadCompanyRobots:`）：
+ * - 启动先读本地缓存，页面立刻能显示上次的机器人；
+ * - 拿到根公司后按公司请求 `/api/company/robots`，本次启动只请求成功一次；
+ * - 按公司根节点顺序合并、按 robotId 去重、按 sort 升序；
+ * - 状态放在 reactive 里，赋值即通知页面刷新。
+ *
+ * 和 iOS 的差异：某一家公司请求失败时保留它上次的缓存，而不是把整个列表重建后
+ * 让这家公司的机器人凭空消失（网络抖动不该让入口闪一下）。
+ */
+import { reactive } from 'vue'
+
+import Config from '@/config.uts'
+import organizationServerApi from '@/api/organizationServerApi.uts'
+import { Organization, OrganizationRobot } from '@/api/organizationModel.uts'
+import UserInfo from '@/wfc/model/userInfo.uts'
+import { getItem, setItem, removeItem } from '@/pages/util/storageHelper.uts'
+
+const STORAGE_KEY = 'organization_robots'
+
+/** 机器人入口的勾选状态：没有选中 / 部分选中 / 全部选中 */
+export const ROBOT_SELECTION_NONE = 0
+export const ROBOT_SELECTION_PARTIAL = 1
+export const ROBOT_SELECTION_ALL = 2
+
+export type OrganizationRobotState = {
+    robots: OrganizationRobot[]
+    /** 是否已经有过一份有效数据（缓存或网络） */
+    loaded: boolean
+}
+
+export const organizationRobotState = reactive({
+    robots: [] as OrganizationRobot[],
+    loaded: false
+} as OrganizationRobotState)
+
+/** 缓存只读一次 */
+let restored = false
+/** 根公司请求进行中，避免并发拉根节点 */
+let rootLoading = false
+/** 机器人请求进行中，避免并发请求同一批公司 */
+let robotsLoading = false
+/** 本次启动已经成功加载过一次 */
+let requested = false
+
+function restoreFromStorage(): void {
+    if (restored) {
+        return
+    }
+    restored = true
+    const text = getItem(STORAGE_KEY)
+    if (text == '') {
+        return
+    }
+    try {
+        const robots = robotListFromJson(JSON.parseArray(text))
+        organizationRobotState.robots = robots
+        organizationRobotState.loaded = robots.length > 0
+        console.log('restore organization robots', robots.length)
+    } catch (e) {
+        // 缓存格式坏了就当没有，不要让它拖垮启动
+        console.log('restore organization robots fail', e)
+        removeItem(STORAGE_KEY)
+    }
+}
+
+/** App 启动时调一次，先把上次的缓存恢复出来 */
+export function initOrganizationRobots(): void {
+    restoreFromStorage()
+}
+
+/** 退出登录时清空内存状态和缓存，下一次登录会重新请求 */
+export function resetOrganizationRobotState(): void {
+    organizationRobotState.robots = []
+    organizationRobotState.loaded = false
+    requested = false
+    robotsLoading = false
+    rootLoading = false
+    removeItem(STORAGE_KEY)
+}
+
+function persistRobots(robots: OrganizationRobot[]): void {
+    const list: UTSJSONObject[] = []
+    for (let i = 0; i < robots.length; i++) {
+        const robot = robots[i]
+        list.push({
+            companyId: robot.companyId,
+            robotId: robot.robotId,
+            robotName: robot.robotName,
+            // 存原始地址，重启后再走一遍当前网络的重定向
+            portraitUrl: robot.portraitUrl,
+            sort: robot.sort,
+            createdAt: robot.createdAt
+        } as UTSJSONObject)
+    }
+    const text = JSON.stringify(list)
+    if (text != null) {
+        setItem(STORAGE_KEY, text)
+    }
+}
+
+function mergeRobots(companyIds: number[], robotMap: Map<number, OrganizationRobot[]>,
+    previous: OrganizationRobot[]): OrganizationRobot[] {
+    const merged: OrganizationRobot[] = []
+    const seen = new Set<string>()
+    for (let i = 0; i < companyIds.length; i++) {
+        const companyId = companyIds[i]
+        const fetched = robotMap.get(companyId)
+        let source: OrganizationRobot[] = []
+        if (fetched != null) {
+            source = fetched
+        } else {
+            // 这家公司这次失败了，保留它上次的缓存
+            for (let j = 0; j < previous.length; j++) {
+                if (previous[j].companyId == companyId) {
+                    source.push(previous[j])
+                }
+            }
+        }
+        for (let j = 0; j < source.length; j++) {
+            const robot = source[j]
+            if (robot.robotId == '' || seen.has(robot.robotId)) {
+                continue
+            }
+            seen.add(robot.robotId)
+            merged.push(robot)
+        }
+    }
+    merged.sort((a: OrganizationRobot, b: OrganizationRobot): number => {
+        if (a.sort != b.sort) {
+            return a.sort - b.sort
+        }
+        if (a.companyId != b.companyId) {
+            return a.companyId - b.companyId
+        }
+        return a.createdAt - b.createdAt
+    })
+    return merged
+}
+
+/**
+ * 按根公司请求机器人。companyIds 可以有重复，这里会先去重。
+ * 本次启动已经成功加载过、或正在加载时直接返回。
+ */
+export function loadOrganizationRobots(companyIds: number[]): void {
+    if (requested || robotsLoading) {
+        return
+    }
+    if (Config.getOrganizationServer() == '') {
+        return
+    }
+    const ids: number[] = []
+    for (let i = 0; i < companyIds.length; i++) {
+        const id = companyIds[i]
+        if (id > 0 && ids.indexOf(id) < 0) {
+            ids.push(id)
+        }
+    }
+    if (ids.length == 0) {
+        return
+    }
+
+    robotsLoading = true
+    const robotMap = new Map<number, OrganizationRobot[]>()
+    let cursor = 0
+    let successCount = 0
+
+    const finish = (): void => {
+        robotsLoading = false
+        // 全部失败时保留本地缓存，避免一次网络抖动把机器人入口清空（同 iOS）
+        if (successCount == 0) {
+            console.log('load organization robots all fail, keep cache')
+            return
+        }
+        const merged = mergeRobots(ids, robotMap, organizationRobotState.robots)
+        organizationRobotState.robots = merged
+        organizationRobotState.loaded = true
+        requested = true
+        persistRobots(merged)
+        console.log('organization robots updated', merged.length)
+    }
+
+    // 根公司通常只有一个，顺序请求即可，避免引入 Promise.all 的平台差异
+    const fetchNext = (): void => {
+        if (cursor >= ids.length) {
+            finish()
+            return
+        }
+        const companyId = ids[cursor]
+        cursor++
+        organizationServerApi.getCompanyRobotList(companyId)
+            .then((robots: OrganizationRobot[]): void => {
+                robotMap.set(companyId, robots)
+                successCount++
+                fetchNext()
+            })
+            .catch((err: any | null): void => {
+                console.log('getCompanyRobots fail', companyId, err)
+                fetchNext()
+            })
+    }
+    fetchNext()
+}
+
+/**
+ * 登录/连接成功但还没拿根公司时调用：先拉根公司，再按公司拉机器人。
+ * 已经有页面拿到根公司并触发了加载时，这里什么都不做。
+ */
+export function ensureOrganizationRobotsLoaded(): void {
+    if (requested || rootLoading || robotsLoading) {
+        return
+    }
+    if (Config.getOrganizationServer() == '') {
+        return
+    }
+    rootLoading = true
+    organizationServerApi.getRootOrganizationList()
+        .then((orgs: Organization[]): void => {
+            rootLoading = false
+            const ids: number[] = []
+            for (let i = 0; i < orgs.length; i++) {
+                const id = orgs[i].id
+                if (id > 0 && ids.indexOf(id) < 0) {
+                    ids.push(id)
+                }
+            }
+            loadOrganizationRobots(ids)
+        })
+        .catch((err: any | null): void => {
+            rootLoading = false
+            console.log('load root organization for robots fail', err)
+        })
+}
+
+export function organizationRobotById(robotId: string): OrganizationRobot | null {
+    const robots = organizationRobotState.robots
+    for (let i = 0; i < robots.length; i++) {
+        if (robots[i].robotId == robotId) {
+            return robots[i]
+        }
+    }
+    return null
+}
+
+export function organizationRobotIdSet(): Set<string> {
+    const ids = new Set<string>()
+    const robots = organizationRobotState.robots
+    for (let i = 0; i < robots.length; i++) {
+        if (robots[i].robotId != '') {
+            ids.add(robots[i].robotId)
+        }
+    }
+    return ids
+}
+
+export function isOrganizationRobot(userId: string): boolean {
+    const robots = organizationRobotState.robots
+    for (let i = 0; i < robots.length; i++) {
+        if (robots[i].robotId == userId) {
+            return true
+        }
+    }
+    return false
+}
+
+/** 从 id 列表里挑出属于机器人列表的部分（保持传入顺序） */
+export function filterOrganizationRobotIds(ids: string[]): string[] {
+    const robotIds = organizationRobotIdSet()
+    const result: string[] = []
+    for (let i = 0; i < ids.length; i++) {
+        if (robotIds.has(ids[i])) {
+            result.push(ids[i])
+        }
+    }
+    return result
+}
+
+/** 机器人入口的勾选状态，供「全部/部分选中」的复选框用 */
+export function organizationRobotSelectionStatus(selectedIds: string[]): number {
+    const total = organizationRobotState.robots.length
+    if (total == 0) {
+        return ROBOT_SELECTION_NONE
+    }
+    const selected = filterOrganizationRobotIds(selectedIds).length
+    if (selected <= 0) {
+        return ROBOT_SELECTION_NONE
+    }
+    return selected >= total ? ROBOT_SELECTION_ALL : ROBOT_SELECTION_PARTIAL
+}
+
+/** 从已选用户里取出机器人 id，用于把当前勾选带进机器人列表 */
+export function organizationRobotIdsOfUsers(users: UserInfo[]): string[] {
+    const robotIds = organizationRobotIdSet()
+    const result: string[] = []
+    for (let i = 0; i < users.length; i++) {
+        const uid = users[i].uid
+        if (robotIds.has(uid) && result.indexOf(uid) < 0) {
+            result.push(uid)
+        }
+    }
+    return result
+}
+
+/** 把机器人字段拼成 UserInfo，供选人回调统一按 userId 返回 */
+export function organizationRobotUserInfo(robot: OrganizationRobot): UserInfo {
+    const user = new UserInfo()
+    user.uid = robot.robotId
+    user.name = robot.robotName
+    user.displayName = robot.robotName
+    user._displayName = robot.robotName
+    user.portrait = robot.portrait != '' ? robot.portrait : Config.DEFAULT_PORTRAIT_URL
+    user.type = 1
+    user.deleted = 0
+    return user
+}
+
+/**
+ * 用机器人列表返回的**最终选中集合**替换已选用户里的机器人部分。
+ * 非机器人用户原样保留，顺序不变；机器人按返回顺序补在末尾。
+ */
+export function replaceOrganizationRobotUsers(users: UserInfo[], selectedRobotIds: string[]): UserInfo[] {
+    const robotIds = organizationRobotIdSet()
+    const result: UserInfo[] = []
+    for (let i = 0; i < users.length; i++) {
+        if (!robotIds.has(users[i].uid)) {
+            result.push(users[i])
+        }
+    }
+    const added = new Set<string>()
+    for (let i = 0; i < selectedRobotIds.length; i++) {
+        const robotId = selectedRobotIds[i]
+        if (added.has(robotId)) {
+            continue
+        }
+        const robot = organizationRobotById(robotId)
+        if (robot != null) {
+            added.add(robotId)
+            result.push(organizationRobotUserInfo(robot))
+        }
+    }
+    return result
+}

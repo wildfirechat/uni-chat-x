@@ -12,6 +12,7 @@
 import store from "../../store.uts";
 import organizationServerApi from "../../api/organizationServerApi.uts";
 import Config from "../../config.uts";
+import { loadOrganizationRobots } from "@/common/organizationRobots.uts";
 
 import { colors, AppColors, pressedRowClass } from "@/common/theme.uts";
 import { fontClass } from "@/common/layoutScale.uts";
@@ -30,14 +31,18 @@ onMounted(() => {
         .then((orgs): void => {
             if (orgs != null && orgs instanceof Array) {
                 const list: UTSJSONObject[] = []
+                const companyIds: number[] = []
                 const arr = orgs as Array<any>
                 for (let i = 0; i < arr.length; i++) {
                     const o = arr[i]
                     if (o instanceof UTSJSONObject) {
                         list.push(o as UTSJSONObject)
+                        companyIds.push((o as UTSJSONObject).getNumber('id') ?? 0)
                     }
                 }
                 rootOrganizations.value = list;
+                // 根公司拿到后按公司拉组织机器人（本次启动只成功请求一次，见 common/organizationRobots.uts）
+                loadOrganizationRobots(companyIds);
             }
         }).catch((reason): void => {
             console.log('getRootOrganization fail')

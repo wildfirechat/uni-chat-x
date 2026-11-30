@@ -609,6 +609,10 @@ export default {
         "service_unavailable": "Organization service unavailable",
         "reload": "Reload"
     },
+    "robot": {
+        "title": "Robots",
+        "empty": "No robots"
+    },
     "user": {
         "user_info": "User Info",
         "wildfire_id": "Wildfire ID: {0}",

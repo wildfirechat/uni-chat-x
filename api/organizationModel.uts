@@ -38,6 +38,22 @@ export class OrganizationEx {
     employees: Employee[] = []
 }
 
+/**
+ * 组织架构机器人（`/api/company/robots` 的返回项）。
+ *
+ * `portraitUrl` 保留服务端原始地址，`portrait` 是走过双网重定向后的展示地址 ——
+ * 缓存落盘要用原始地址，否则下次启动会把已经重定向过的地址再转一遍。
+ */
+export class OrganizationRobot {
+    companyId = 0
+    robotId = ''
+    robotName = ''
+    portraitUrl = ''
+    portrait = ''
+    sort = 0
+    createdAt = 0
+}
+
 /** 员工与部门的从属关系。`bottom` 为 true 表示这是员工所在的末级部门 */
 export class OrganizationRelationship {
     employeeId = ''
@@ -127,6 +143,45 @@ export function employeeFromJson(o: UTSJSONObject): Employee {
     e.email = o.getString('email') ?? ''
     e.gender = o.getNumber('gender') ?? 0
     return e
+}
+
+export function robotFromJson(o: UTSJSONObject): OrganizationRobot {
+    const r = new OrganizationRobot()
+    r.companyId = o.getNumber('companyId') ?? 0
+    r.robotId = o.getString('robotId') ?? ''
+    r.robotName = o.getString('robotName') ?? ''
+    if (r.robotName == '') {
+        r.robotName = r.robotId
+    }
+    // 与员工/部门一样，服务端字段是 portraitUrl；兜一层 portrait 兼容旧数据
+    const portraitUrl = o.getString('portraitUrl') ?? o.getString('portrait') ?? ''
+    r.portraitUrl = portraitUrl
+    r.portrait = portraitUrl != '' ? redirectMediaUrl(portraitUrl) : employeeDefaultPortrait(r.robotName)
+    r.sort = o.getNumber('sort') ?? 0
+    r.createdAt = o.getNumber('createdAt') ?? 0
+    return r
+}
+
+/** 解析机器人列表，按服务端约定的 sort 升序；robotId 为空的行丢掉 */
+export function robotListFromJson(value: any | null): OrganizationRobot[] {
+    const objs = toJsonObjectList(value)
+    const list: OrganizationRobot[] = []
+    for (let i = 0; i < objs.length; i++) {
+        const robot = robotFromJson(objs[i])
+        if (robot.robotId != '') {
+            list.push(robot)
+        }
+    }
+    list.sort((a: OrganizationRobot, b: OrganizationRobot): number => {
+        if (a.sort != b.sort) {
+            return a.sort - b.sort
+        }
+        if (a.companyId != b.companyId) {
+            return a.companyId - b.companyId
+        }
+        return a.createdAt - b.createdAt
+    })
+    return list
 }
 
 export function relationshipFromJson(o: UTSJSONObject): OrganizationRelationship {
