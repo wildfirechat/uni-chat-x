@@ -1,0 +1,338 @@
+import { selectServer } from './common/dualNetwork.uts'
+
+export class ICEServer {
+    uri: string
+    userName: string
+    password: string
+
+    constructor(uri: string, userName: string, password: string) {
+        this.uri = uri
+        this.userName = userName
+        this.password = password
+    }
+}
+
+// 私有化部署用的自签 CA（CN=wildfire-im，有效期到 3025 年），和 android-chat 的
+// client/src/main/assets/certs/server.crt 是同一张。换证书时整段替换，BEGIN/END 两行和换行都要保留
+const WILDFIRE_IM_CA = `-----BEGIN CERTIFICATE-----
+MIIDDzCCAfegAwIBAgIUTvoohZOCfbuuAVKBOUuoAv4LwnowDQYJKoZIhvcNAQEL
+BQAwFjEUMBIGA1UEAwwLd2lsZGZpcmUtaW0wIBcNMjYwOTE5MDkxNzIwWhgPMzAy
+NTA5MTkwOTE3MjBaMBYxFDASBgNVBAMMC3dpbGRmaXJlLWltMIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiWPb/pvXBQB458wnYip8rX4Djf/U9kk/HKKu
+25Unkr7Oh2w1y6N+XYcI0xvqEOGKY7S3K8QBcswXaL6uk3wVMSzYd2T6rq6wWcZI
+Uhb/dN0IoEoV463yRDgpTMXfbZMYaOQqRFPAc9EnCqwsdkzruAW8Lhv1cznU2/zU
+VvFPih9dzOMWZTrTIo8QQIHwQehBQNXdg9sUJGwtRsjVkyaivI9kmaiTo1VSbgdX
+kNweR9uDtLSd50wqLIQJXuG1Xf8TPuT54uVShdNoGnrCPAPqEq2afWwSf3MC1sJd
+DNDdjuaD/xp8tyJyAQmsmv8NCVBb/88c24Xicr0e7YpO2VqwaQIDAQABo1MwUTAd
+BgNVHQ4EFgQURs40lxud5zo9uAbN8j1eqlWvdC0wHwYDVR0jBBgwFoAURs40lxud
+5zo9uAbN8j1eqlWvdC0wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOC
+AQEAZPrhpDdLlkOBxe6g7OjKeaT84Ao74bm+sEOu1pL1aiHojFSTpGql7kaY/+aT
+7zS/7/Oivjj3f0fhYp3Yi6GVgIZJUbeeeLdqrEm05iXPrhuJyiSP+Ed470W4fLrV
+ORAJuza34hSoSHRDDfyKBZMup5pmG0E9Wtr04ZwaGEZ5fXzlu1Ur3wVnAwbkClga
++EmZ1641Cp8F4ChnA301GBUOv58bpB1XFkzu66GLbhVAUaO44JT856fezCQOuJVX
+DNVRsJpfSCRfd75ZMtbQK9YKIYEgQSs7353tPhi5OR9qu4gREqnMhxwY3c5bLa73
+Eq1JW0mjoqaUbiXr6zOxyauOIA==
+-----END CERTIFICATE-----
+`
+
+export default class Config {
+    // 调试用
+    static ENABLE_AUTO_LOGIN = true;
+    // 是否支持多人音视频通话
+    static ENABLE_MULTI_VOIP_CALL = false;
+    // 是否支持1对1音视频通话
+    static ENABLE_SINGLE_VOIP_CALL = false;
+
+    static DEFAULT_PORTRAIT_URL = 'data:image/png;base64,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';
+    static DEFAULT_GROUP_PORTRAIT_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA+CAYAAAB3NHh5AAAGjUlEQVRoQ+1baWxUVRT+7pt57SydaaeFQodSoHUhIYRVUaGl1aCGIGDRuERkh0JSDJFUiU34AYmsKpsGNECoVhR/sCgB17IUJS0gohUbytYWBNoy087Wzrx3zX1DS6HLvDdvkNKZ82smc+fe853v3LPc9y5BKxkx94rB6KUJopbqOerTtP7tQfssEq2gpXA1cFzdiS1WV7P+xP+BksyZl0eLWs1UUGQA6AdA/6CBvEtfN4BLIDjM+YSCoq0pxQChhIFNn105kSPcWgqaBtyywQOO9rb6FASkQqTi20c+67uXZOZc6E8FfjcFhnQbjO0AIcBpovFOJhlzqhcDdBW6H7V3w6YAySMZc6tPgtJh3ZndFmyEnGIMOwFqCAvAIC6SMaeKhgdYP8oI4O7OdoThCMPdzAIRl+5mhLaBE3KGo3iC9KE6DOzPg+OA89U+HD3lgd0pdglbhgywxcRhQroRLz1jRJzpzlba7hDx3VEn9hxy4t9a4b4CDwlgfTTBO9PiMHqIHozh9oRSoKTMg3Vf2lB1/f6BDgngt16NxYtZMSABWmkGes8hBz7eVY9Gb/sVbVqyFpkj9LD20OKGTcDhk26cveSFGKIdoRpwWjKPlbkJ6GmRdyJUVy9g0doaXLzqa9XEAAOsPKZPMCFjuA6kleUEkeL4nx5s3duAc5VeMKOpEdWAJ2YYkftKbIeu3J5yH3xuw57DzpafeidokD/LgkFp0eA68JLz1V6s2mHD3xea1OBV1zwwIma8YMK0CWZFSuwucuDDQnvLfxa9HotJYzvfEozZg7+58FGhDe7G4GlWxTBjY9YkM94Yb1IE+NsjTqwusEn/iY0h+GZVEqK0gc/Sau0CFq6pQdW129tB0cKhaA+zs4xY8HIseBkKNyu3aZcdX//gkL4+OViHFbkJsvRmLC9eV4PSskZZ49sbpIphNuHgh6KwLCceFrO8oOVpoliw4gYqqrySPs8+ocd7M+NlA1i6uQ5FJ9gJbHCiGrCGA5bMsGDcqMCnRCIFfjzu34dOj38fMoNtzOspS3tBoMhdU4O/KoIPXKoBM00T4zV4d1ochg9kKaVj3c9VNmHlDhvKL/nZZcIKle1LE9EnURsQNPOKvPW1qLEFX7iEBDDTlOXhedkmPD3SAI3mTtSMy9IyD9YU2HCtTmiTS8eN0mPJjHgwb+lIfALF9n31KDzggKCiCAkZYKYoaxZGDIxG1kg9+iVpwXEE1dd9+LnEhZKyJnh97acTVprOnmyWanFdVFsXafJSFP/hwdoCGxpcKtCGIkp3xAhzbSVVkcnASYbKGqlDajIP9t3lpqio9uLoKTf2H3PB6Q4+/zbrGVKGA27CAAOYkcxGDkY9gVZDIAiA0yOi3il2nVq6GUM0TxAdRcBrIe3h5hKRRWYWXeudtEOXVmsoJf9XxTDrgR9O4dHfyqNvLy0SLRpYzIwh7lblxEACDpeIwu8dKCoNPn8qAdXZ2KAA9+mpxeRMIx4fFC01+yYDaROZWy/a4BSR/0ktfi9vmz81GuDRlCjphCSlN48ecRz0OiI9tGU1c61dROU1H8ovN+Gfi16wwkWNKAY8wKrF8vkJSO4VOG8yxZh6rHbe8JUdjbeUZXs01cpj/BgD0ofppQAlR5xuUWoV9xe7cPaiFw63qCgwsjUUA142Px4Zw+S/HMAa/Q07bdh3xP/WAWsFc6bEYuxwvZTGghEWzE6c9WD9TrvEvhJRDPjgxiToouRryqLs6h02/FLqlgC+9lwMZk40S1FYjfjbRSfe3+bvuuSKYsCHtvSRO7c0jrkha9xZwW/QEeRNtSDrMfke0tlizJjjF15VpM//CjjGwGHJ9DiMGRoawAzp2LnVEcAhTUtqXDrCsCJnbH9wxKUDGFFx0CrabL3j3DgQSS6PKPXBP5W4wVyaHRSwYiMUQilF5rwriqZSDPjT/EQ8ksLLXoQ1Dtv2NeCLAw1S7s2ZYka2jKcUchYov+zFnOXX5QxtGaMY8OghOuS9GdfmgVlnqx4/48HyrTelNm9QKo/82fHSoxQ1crNBkAqa4tMeRdMoBsxmT7Vq8fxTBlknlawiOlPRiIO/usFOLpiYYzhkZxqR1EMjnYoolZv1Ag4cc+H8FWVlJVsnKMBKFexK4yOAuxIb90KXCMP3wqpdac4Iw12JjXuhSzgyHG4viIfhFYDwuuQRdtd4wu6ilj/0h9VVvNvZjl22NIlivI/A0B0uW3I+4nbypLb1Zcv/AOmjBXoSCJhJAAAAAElFTkSuQmCC'
+
+    static DEFAULT_ORGANIZATION_PORTRAIT_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAYAAACOEfKtAAAACXBIWXMAAAsTAAALEwEAmpwYAAABlUlEQVR4nO2aIW7DQBBFc409UJRD9AoFJr1DeUADSrogoDws8EslloKCLeUEOcDWEzWtii133d2xH/h0ZD/9Pzs72lVSMBRGM1gBL/zJQAAUAK1kinCgAGg4UH4nASIsABoOVPkoEmEtBGDcN5PodFgvA+Dm+WMSfUFcDMDm/WK79jObANgC0HAgETZ6oDhEjENEnMKMMWIONAbplkHauIlwlTPuwprhMuFhd74vFHJpccuEDeus6UHHfXMHXcJVVTswARCACQcGIpwqaDP0QAHQcKAYY4wxpkLFJQ3Sp8M6+1ONp5fX3ztublUHMP64xYuqBZgyfpiXmgAUAA0Higibh35FDxQADQc6jltkjAkATDjQb9wiEQ6+AY5dGqQZ1MwKcHu8DNLj23nwz9ZeMyvA7toP0vb4/W5lDjUBeAWg4UARYRf9KtIDewB2ONBv3CIR7gHY4UC/cYtEuAdghwP/Z00UndTMskwY+worzaBmFoAoADBlNgIOFACtZGvBgQKg4UD5PeGJsABoOFDlo0iEVQbgDWanvolAkB8PAAAAAElFTkSuQmCC';
+    static DEFAULT_DEPARTMENT_PORTRAIT_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAYAAACOEfKtAAAAAXNSR0IArs4c6QAAAIRlWElmTU0AKgAAAAgABQESAAMAAAABAAEAAAEaAAUAAAABAAAASgEbAAUAAAABAAAAUgEoAAMAAAABAAIAAIdpAAQAAAABAAAAWgAAAAAAAABIAAAAAQAAAEgAAAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAFCgAwAEAAAAAQAAAFAAAAAAwtohTAAAAAlwSFlzAAALEwAACxMBAJqcGAAAAVlpVFh0WE1MOmNvbS5hZG9iZS54bXAAAAAAADx4OnhtcG1ldGEgeG1sbnM6eD0iYWRvYmU6bnM6bWV0YS8iIHg6eG1wdGs9IlhNUCBDb3JlIDYuMC4wIj4KICAgPHJkZjpSREYgeG1sbnM6cmRmPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5LzAyLzIyLXJkZi1zeW50YXgtbnMjIj4KICAgICAgPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9IiIKICAgICAgICAgICAgeG1sbnM6dGlmZj0iaHR0cDovL25zLmFkb2JlLmNvbS90aWZmLzEuMC8iPgogICAgICAgICA8dGlmZjpPcmllbnRhdGlvbj4xPC90aWZmOk9yaWVudGF0aW9uPgogICAgICA8L3JkZjpEZXNjcmlwdGlvbj4KICAgPC9yZGY6UkRGPgo8L3g6eG1wbWV0YT4KGV7hBwAAAjlJREFUeAHt28FOwkAQgOGt8UF4Cg0nOJjo1bfgEfRkPekj8BZeOGjigRuRcNeTJ30NsW0g2UzatTNTpE3+JiS7dGba/dgAW0oIbAgggAACCCCAAAIIIIAAAgMTyI59vlcPq2lxDuVDtT3fjnNVwoGCTw9UV1N2us3CnSZhF5sbcjpP6QNgNajri7NWg/v4/A7vxaMv20lfTmSo5wGg85UDEECngDOdGQigU8CZzgwE0CngTGcGAugUcKYzAwF0CjjTmYEAOgWc6b25nPX0unYO5TjpfQBcZtvawY9+QhgV7zHL2r08mRYoLvXnl4+retp06r/u5UPEyQ0ggE4BZzozEECngDOdGQigU8CZ3smtHdbbM1LnXnyJnmZZmBRfsu9TcZZ9Xd4W0tVKxHp7RuP496+s8baPxrq7HflfAW33dwVYHe/lZrwfd9vjN8aVK5ES7xA1Gw9q2MGHiAEtTgEw1jC0ATSgxSkAxhqGNoAGtDgFwFjD0AbQgBanABhrGNoAGtDiFNXKIbHmTf4AlFp7DqVmjBa3tUu5xjVv+UoUvwBN4uJRO4/asjmUmvK8q74WsEqaz85ri8knF5uvsNi0+0vCUGrKMfIeKEWUfQCVYDIcQCmi7AOoBJPhAEoRZR9AJZgMB1CKKPsAKsFkOIBSRNkHUAkmwwGUIso+gEowGQ6gFFH2AVSCyXDT5azZ/E3WcfeHUlMOVAvY9JcEWVfTH0pNzZiIRQABBBBAAAEEEEAAAQQQ6K/ALz1vZTdxNVa5AAAAAElFTkSuQmCC';
+
+    // 视频消息发送完成之前，无法拿到缩略图，故显示一个占位图，256x256
+    static DEFAULT_VIDEO_POSTER = 'data:image/png;base64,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'
+
+    // 默认缩略图，200 x200，#d3d3d3
+    static DEFAULT_THUMBNAIL_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAADICAYAAACtWK6eAAAAAXNSR0IArs4c6QAABSlJREFUeF7t1bERwzAMBEGx//JYkN2A5eDSX+UIsOCNzr338/gIEPgpcATiZRB4FxCI10Hgj4BAPA8CAvEGCDQBf5DmZmpEQCAjh7ZmExBIczM1IiCQkUNbswkIpLmZGhEQyMihrdkEBNLcTI0ICGTk0NZsAgJpbqZGBAQycmhrNgGBNDdTIwICGTm0NZuAQJqbqREBgYwc2ppNQCDNzdSIgEBGDm3NJiCQ5mZqREAgI4e2ZhMQSHMzNSIgkJFDW7MJCKS5mRoREMjIoa3ZBATS3EyNCAhk5NDWbAICaW6mRgQEMnJoazYBgTQ3UyMCAhk5tDWbgECam6kRAYGMHNqaTUAgzc3UiIBARg5tzSYgkOZmakRAICOHtmYTEEhzMzUiIJCRQ1uzCQikuZkaERDIyKGt2QQE0txMjQgIZOTQ1mwCAmlupkYEBDJyaGs2AYE0N1MjAgIZObQ1m4BAmpupEQGBjBzamk1AIM3N1IiAQEYObc0mIJDmZmpEQCAjh7ZmExBIczM1IiCQkUNbswkIpLmZGhEQyMihrdkEBNLcTI0ICGTk0NZsAgJpbqZGBAQycmhrNgGBNDdTIwICGTm0NZuAQJqbqREBgYwc2ppNQCDNzdSIgEBGDm3NJiCQ5mZqREAgI4e2ZhMQSHMzNSIgkJFDW7MJCKS5mRoREMjIoa3ZBATS3EyNCAhk5NDWbAICaW6mRgQEMnJoazYBgTQ3UyMCAhk5tDWbgECam6kRAYGMHNqaTUAgzc3UiIBARg5tzSYgkOZmakRAICOHtmYTEEhzMzUiIJCRQ1uzCQikuZkaERDIyKGt2QQE0txMjQgIZOTQ1mwCAmlupkYEBDJyaGs2AYE0N1MjAgIZObQ1m4BAmpupEQGBjBzamk1AIM3N1IiAQEYObc0mIJDmZmpEQCAjh7ZmExBIczM1IiCQkUNbswkIpLmZGhEQyMihrdkEBNLcTI0ICGTk0NZsAgJpbqZGBAQycmhrNgGBNDdTIwICGTm0NZuAQJqbqREBgYwc2ppNQCDNzdSIgEBGDm3NJiCQ5mZqREAgI4e2ZhMQSHMzNSIgkJFDW7MJCKS5mRoREMjIoa3ZBATS3EyNCAhk5NDWbAICaW6mRgQEMnJoazYBgTQ3UyMCAhk5tDWbgECam6kRAYGMHNqaTUAgzc3UiIBARg5tzSYgkOZmakRAICOHtmYTEEhzMzUiIJCRQ1uzCQikuZkaERDIyKGt2QQE0txMjQgIZOTQ1mwCAmlupkYEBDJyaGs2AYE0N1MjAgIZObQ1m4BAmpupEQGBjBzamk1AIM3N1IiAQEYObc0mIJDmZmpEQCAjh7ZmExBIczM1IiCQkUNbswkIpLmZGhEQyMihrdkEBNLcTI0ICGTk0NZsAgJpbqZGBAQycmhrNgGBNDdTIwICGTm0NZuAQJqbqREBgYwc2ppNQCDNzdSIgEBGDm3NJiCQ5mZqREAgI4e2ZhMQSHMzNSIgkJFDW7MJCKS5mRoREMjIoa3ZBATS3EyNCAhk5NDWbAICaW6mRgQEMnJoazYBgTQ3UyMCAhk5tDWbgECam6kRAYGMHNqaTUAgzc3UiIBARg5tzSYgkOZmakRAICOHtmYTEEhzMzUiIJCRQ1uzCQikuZkaERDIyKGt2QQE0txMjQgIZOTQ1mwCAmlupkYEBDJyaGs2AYE0N1MjAgIZObQ1m4BAmpupEQGBjBzamk1AIM3N1IiAQEYObc0mIJDmZmpEQCAjh7ZmExBIczM1IvAFWDC2pw/rRZEAAAAASUVORK5CYII='
+
+    // APP SERVER的地址，不能省略http(s)前缀。
+    // 默认的app server使用端口是8888，注意端口号别忘记了。
+    // 上线建议使用https，使用https更安全。
+    //static APP_SERVER = 'http://wildfirechat.net:8888';
+    // AIPLUS POC：入口 nginx 单域名分流，app server 挂在 /app 下（对齐 android-chat 的 AppService.APP_SERVER_ADDRESS）
+    static APP_SERVER = 'https://aiwork-im.lgdg.cc/app';
+    // 应用服务备选地址，双网环境下使用，不需要双网时保持空字符串。下面各服务的 xxx_BACKUP 同理。
+    // 双网环境指政企单位内外网两种网络，IM 的备选地址见下面的 IM_SERVER_BACKUP_HOST。
+    // 业务代码请用 Config.getAppServer() 等方法取地址，它们会按 IM 当前连接的网络在主备地址之间选。
+    static APP_SERVER_BACKUP = '';
+
+    // 组织结构服务地址，如果没有部署组织结构服务，或者不需要组织结构的话，可置为 ''
+    // 组织结构项目：https://github.com/wildfirechat/organization-platform 或 https://gitee.com/wfchat/organization-platform
+    static ORGANIZATION_SERVER = 'https://aiwork-im.lgdg.cc/org';
+    static ORGANIZATION_SERVER_BACKUP = '';
+
+    // 工作台地址，如果不需要工作台，请删除 pages.json 里面，WorkspacePage 相关配置
+    static WORKSPACE_URL = "https://aiwork-im.lgdg.cc/open/work.html";
+    static WORKSPACE_URL_BACKUP = '';
+
+    // 语音转文字（ASR）服务地址。不走 IM 协议栈，客户端直接 POST 语音的 remoteUrl 过去。
+    // 置空则消息长按菜单不显示「语音转文字」。
+    static ASR_SERVER = 'https://aiwork-im.lgdg.cc/asr/api/recognize';
+    static ASR_SERVER_BACKUP = '';
+
+    // 实时语音输入服务地址（asr-api 的实时识别接口）。配置后输入框右侧显示麦克风按钮，按住说话时也可以滑到「转文字」；置空则关闭。
+    // 连接时会在 header authCode 里带上 IM 认证码，由 asr-api 校验。内网测试也可以直连 wf-voice（如 ws://192.168.1.100:12436），
+    // wf-voice 本身没有鉴权、不支持 wss，请勿暴露到公网。
+    // 野火提供的测试服务会记录语音和识别出的文字，上线请部署自己的服务，参考 https://gitee.com/wfchat/asr-api
+    // 目前只有鸿蒙端实现了（uni_modules/wfc-voice-input），Android / iOS 配了也不生效。
+    static ASR_STREAM_SERVER = 'wss://aiwork-im.lgdg.cc/asr/api/stream';
+    static ASR_STREAM_SERVER_BACKUP = '';
+
+    // 实时语音输入是否边说边出字。关闭时每说完一句才显示这句话；开启后服务端 CPU 占用更高，旧版 wf-voice 不支持（效果同关闭）。
+    static ENABLE_ASR_PARTIAL_RESULT = true;
+
+    // 群接龙服务地址。独立服务，不走 IM 协议栈，鉴权走 getAuthCode（见 api/authCodeApiClient.uts）。
+    // 置空则群聊输入框的扩展面板不显示「群接龙」入口，接龙消息气泡也不再可点。
+    static COLLECTION_SERVER = 'https://aiwork-im.lgdg.cc/collection';
+    static COLLECTION_SERVER_BACKUP = '';
+
+    // 群投票服务地址。独立服务，不走 IM 协议栈，鉴权走 getAuthCode（见 api/authCodeApiClient.uts）。
+    // 置空则群聊输入框的扩展面板不显示「群投票」入口，投票消息气泡也不再可点。
+    static POLL_SERVER = 'https://aiwork-im.lgdg.cc/poll';
+    static POLL_SERVER_BACKUP = '';
+
+    // 请仔细看注释
+    // 仅仅是 HOST，没有 http 前缀，后面也没有端口
+    // IM SERVER 的 host 地址，一定要和 APP_SERVER 对应起来，即 APP_SERVER 上配置的 im-server 和下面所配置的im-server 是同一个
+    static IM_SERVER_HOST = 'aiwork-im.lgdg.cc'/** 请仔细看上面的注释，仅仅是 HOST，没有 http 前缀，后面也没有端口 **/;
+
+    // IM 备选地址，仅专业版 IM 服务支持，一般用于政企单位内外网两种网络环境，不需要双网时保持空字符串。
+    // 和 IM_SERVER_HOST 一样仅仅是 HOST（IP 或域名），端口单独配置。
+    static IM_SERVER_BACKUP_HOST = '';
+    // 开启了下面的 IM_USE_TLS 时，备选地址一般也是 443
+    static IM_SERVER_BACKUP_PORT = 80;
+    // 网络策略，配置了 IM_SERVER_BACKUP_HOST 才生效：0 复合连接，协议栈自己在主备之间选；1 只用主网络；2 只用备选网络
+    static BACKUP_ADDRESS_STRATEGY = 0;
+
+    // ==================== IM 长连接协议（websocket / TLS） ====================
+    // 以下几项都是协议栈的连接前配置，App 启动时在 wfc.init() 之后、任何 connect 之前统一应用（见 App.uvue），
+    // 登录之后再改不会生效。需要 2026.9.11 之后的专业版 IM 服务。
+    // 单端口 wss 部署（所有请求都经 nginx 的 443 端口转发）时，IM_USE_WEBSOCKET 和 IM_USE_TLS 都要打开，
+    // 且 IM 服务配置文件里的 http_port 必须配置为 443。
+
+    // 是否使用 websocket 作为 IM 长连接
+    static IM_USE_WEBSOCKET = true;
+    // 是否开启 TLS（wss/https）。开启后协议栈的路由请求默认走 443 端口
+    static IM_USE_TLS = true;
+    // TLS 是否跳过服务端证书校验。true 时只加密不校验，有中间人攻击风险，仅用于自签证书时临时验证连通性
+    static IM_TLS_SKIP_VERIFY_CERT = true;
+    // 额外信任的私有/自签证书，公签证书不需要配置。每个元素既可以是 PEM 内容（插件会落到应用私有目录再交给协议栈），
+    // 也可以是证书文件的绝对路径。注意：证书内容/路径不对时，协议栈加载失败会直接退出进程。
+    // 协议栈先用系统信任库校验，不通过时再用这里的证书兜底，所以公签证书的服务配置了也没影响。
+    // 自签证书建议直接贴 PEM 内容（见上面的 WILDFIRE_IM_CA）：uni-app x 的 static 目录在 Android（assets）
+    // 和鸿蒙（rawfile）上都不是真实文件路径，没法直接传给协议栈
+    // static IM_TRUST_CERTIFICATES: string[] = [WILDFIRE_IM_CA];
+	static IM_TRUST_CERTIFICATES: string[] = [];
+    // 媒体服务器（野火专业存储/阿里云等 PUT 上传）用自签证书时，大文件上传信任的证书，写法同 IM_TRUST_CERTIFICATES，与之互不影响。
+    // 目前只有鸿蒙生效：鸿蒙系统上传服务不认应用内置证书，配置后改用 RCP 上传，且只信任这里的证书，所以公签证书的媒体服务不要配置
+    // static UPLOAD_SERVER_CERTIFICATES: string[] = [WILDFIRE_IM_CA];
+    static UPLOAD_SERVER_CERTIFICATES: string[] = [];
+	
+
+    static QR_CODE_PREFIX_PC_SESSION = "wildfirechat://pcsession/";
+
+    // turn server 配置，音视频功能暂未迁移，保留配置
+    // 双网环境下把备网的 turn 也加进来（主备各一条），否则备网下音视频连不通
+    // AIPLUS POC：两台 TURN 分别由入口 nginx 的 3478 / 3479 映射，互为备份（对齐 android-chat 的 Config.ICE_SERVERS）
+    static ICE_SERVERS: ICEServer[] = [
+        new ICEServer('turn:aiwork-im.lgdg.cc:3478', 'wfchat', 'WFpocTurn8Pass'),
+        new ICEServer('turn:aiwork-im.lgdg.cc:3479', 'wfchat', 'WFpocTurn8Pass')
+    ];
+    static LANGUAGE = 'zh_CN';
+
+    // 允许主动加入多人音视频通话
+    static ENABLE_MULTI_CALL_AUTO_JOIN = true;
+
+    // 是否启用语音对讲功能
+    static ENABLE_PTT = true;
+
+    // 是否启用音视频通话功能
+    static ENABLE_VOIP = true;
+
+    // 是否启用朋友圈功能。对齐 flutter `Config.ENABLE_MOMENTS` —— 关掉时发现页和用户详情页
+    // 都不出现朋友圈入口。
+    // ⚠️ 朋友圈依赖 `wfc.sendMomentsRequest`，目前只有鸿蒙端的原生插件导出了它，
+    // android / iOS 的插件更新之前，那两端开着也会返回 254。
+    // AIPLUS POC：不同步朋友圈功能，保持关闭。
+    static ENABLE_MOMENTS = false;
+
+    // ---- 对讲(PTT) 相关配置，透传给 wfc-ptt-client 插件的 initClient ----
+    // 是否支持双工模式，双工模式下，说话的时候，允许收听其他人的说话
+    static PTT_ENABLE_FULL_DUPLEX = false;
+    // 全局开启对讲功能，为 false 时，会话需要分别调用 pttClient.setEnablePtt 开启
+    static PTT_ENABLE_GLOBAL_PTT = true;
+    // 优先级模式：开启后一个会话里同一时间只允许一个人说话（优先级最高的那个）；关闭时按 MAX_SPEAKER_COUNT 允许多人同时说话
+    static PTT_ENABLE_PRIORITY_MODE = false;
+    // 单聊会话里，最多允许几个人同时说话（仅在非优先级模式下生效）
+    static PTT_SINGLE_CHAT_MAX_SPEAKER_COUNT = 1;
+    // 群聊会话里，最多允许几个人同时说话（仅在非优先级模式下生效）
+    static PTT_GROUP_CHAT_MAX_SPEAKER_COUNT = 3;
+    // 对讲时，是否额外保存一条语音消息到会话记录里
+    static PTT_SINGLE_CHAT_SAVE_VOICE_MESSAGE = true;
+    static PTT_GROUP_CHAT_SAVE_VOICE_MESSAGE = true;
+    // 单次讲话最长时间，单位秒
+    static PTT_SINGLE_CHAT_MAX_SPEAK_TIME = 60;
+    static PTT_GROUP_CHAT_MAX_SPEAK_TIME = 60;
+
+    static SDK_PLATFORM_WINDOWS = 3;
+    static SDK_PLATFORM_OSX = 4;
+    static SDK_PLATFORM_WEB = 5;
+    static SDK_PLATFORM_WX = 6;
+
+    // uni-app 默认录音格式为mp3
+    // 只有移动端时，录音可以直接播放，可将下面的AMR_TO_MP3_SERVER_ADDRESS置为""
+    static AMR_TO_MP3_SERVER_ADDRESS = "";
+    // 文件传输助手ID
+    static FILE_HELPER_ID = 'wfc_file_transfer';
+
+    /**
+     * AI 机器人账号。这些账号 `isMyFriend` 恒为 true，但没有音视频能力，
+     * 用户详情页不给它们显示通话入口。对齐 flutter `Config.AI_ROBOTS`。
+     */
+    static AI_ROBOTS = ['FireRobot'];
+
+    static isAiRobot(userId: string): boolean {
+        return Config.AI_ROBOTS.indexOf(userId) >= 0;
+    }
+
+    // 用户协议和隐私政策，上线前请替换成您自己的内容。
+    // 登录页的勾选项和「我的 → 设置」里的两行都读这两个值。
+    static USER_AGREEMENT_URL = 'https://static.wildfirechat.cn/agreement.html';
+    static PRIVACY_AGREEMENT_URL = 'https://static.wildfirechat.cn/privacy.html';
+
+    /**
+     * 发验证码/登录/改密码前是否要过滑块验证。对齐 flutter `Config.ENABLE_SLIDE_VERIFY`。
+     * 需要 app server 提供 `/slide_verify/generate` 与 `/slide_verify/verify`。
+     */
+    static ENABLE_SLIDE_VERIFY = true;
+
+    /** 登录页默认用密码登录还是验证码登录。对齐 flutter `Config.Prefer_Password_Login`。 */
+    static PREFER_PASSWORD_LOGIN = false;
+
+    // 发送日志命令，当发送此文本消息时，会把协议栈日志发送到当前会话中，为空时关闭此功能。
+    static SEND_LOG_COMMAND = '*#marslog#';
+
+    /**
+     * 是否开启全局安全水印（用户ID + 时间，倾斜平铺在页面之上）。
+     * 对齐 flutter `Config.ENABLE_WATER_MARKER`。
+     *
+     * ⚠️ 关掉它只是让 `<watermark-overlay />` 渲染成空，节点还挂在每个页面模板里。
+     * 新增页面要记得跟着挂一个，否则那一页没有水印，见
+     * [components/watermark-overlay/watermark-overlay.uvue](components/watermark-overlay/watermark-overlay.uvue)。
+     */
+    static ENABLE_WATER_MARKER = true;
+
+    /**
+     * 允许重新编辑多长时间内的撤回消息，单位是秒
+     */
+    static RECALL_REEDIT_TIME_LIMIT = 60;
+
+    static platform = -1;
+
+    static getWFCPlatform(): number {
+        if (Config.platform > 0) {
+            return Config.platform;
+        }
+        const info = uni.getSystemInfoSync();
+        if (info.osName == 'ios' || info.platform == 'ios') {
+            Config.platform = info.deviceType != 'phone' ? 8 : 1;
+        } else if (info.osName == 'android' || info.platform == 'android') {
+            Config.platform = info.deviceType != 'phone' ? 9 : 2;
+        } else {
+            Config.platform = 10;
+        }
+        return Config.platform;
+    }
+
+    /**
+     * 双网媒体地址前缀，用于头像/媒体类消息中的 URL 转换。对齐 flutter
+     * `Config.MAIN_MEDIA_URL_PREFIX` / `BACKUP_MEDIA_URL_PREFIX`。
+     *
+     * 只在政企内外双网部署时配置，两个都配上才生效；不需要双网就保持空字符串。
+     * ⚠️ 配了 IM_SERVER_BACKUP_HOST 却漏配这两个，IM 能切网，但图片、文件、头像等地址不跟着切，
+     * 换到另一张网就加载不出来。单入口部署（媒体文件和其它服务一样经由主备地址的 443 对外）时，
+     * 直接填主备地址，如 'https://主网host' / 'https://备网host'，不带路径、末尾不带 /。
+     * 实际的前缀互换在 [common/mediaUrlRedirector.uts](common/mediaUrlRedirector.uts)，
+     * 当前连的是主网还是备网见 [common/dualNetwork.uts](common/dualNetwork.uts)。
+     */
+    static MAIN_MEDIA_URL_PREFIX = '';
+    static BACKUP_MEDIA_URL_PREFIX = '';
+
+    /**
+     * 网络地址重定向 —— 留给使用者自己改写地址的钩子，默认原样返回。
+     *
+     * ⚠️ 双网环境的主/备前缀互换**不在这里**，见上面两个 PREFIX 和
+     * [common/mediaUrlRedirector.uts](common/mediaUrlRedirector.uts)：
+     * `redirectMediaUrl()` 会先做前缀互换，再调一次本方法，两者互不影响。
+     * 业务代码要转 URL 请调 `redirectMediaUrl()`，不要直接调这里。
+     */
+    static urlRedirect(url: string): string {
+        if (url == '') {
+            return url;
+        }
+        // 示例代码
+        // url = url.replace('oss.xxxx.com', '192.168.2.19');
+        return url;
+    }
+
+    // ---- 按 IM 当前连接的网络在主备地址之间选，见 common/dualNetwork.uts ----
+    // 登录前 IM 还没连上时网络未知，应用服务的请求会先探测主备地址，见 api/appServerApi.uts 的 resolveAppServer
+
+    static getAppServer(): string {
+        return selectServer(Config.APP_SERVER, Config.APP_SERVER_BACKUP)
+    }
+
+    /** url 是否是应用服务的地址，双网环境下，主备地址都算 */
+    static isAppServerUrl(url: string): boolean {
+        return (Config.APP_SERVER != '' && url.startsWith(Config.APP_SERVER))
+            || (Config.APP_SERVER_BACKUP != '' && url.startsWith(Config.APP_SERVER_BACKUP))
+    }
+
+    static getOrganizationServer(): string {
+        return selectServer(Config.ORGANIZATION_SERVER, Config.ORGANIZATION_SERVER_BACKUP)
+    }
+
+    static getWorkspaceUrl(): string {
+        return selectServer(Config.WORKSPACE_URL, Config.WORKSPACE_URL_BACKUP)
+    }
+
+    static getAsrServer(): string {
+        return selectServer(Config.ASR_SERVER, Config.ASR_SERVER_BACKUP)
+    }
+
+    static getAsrStreamServer(): string {
+        return selectServer(Config.ASR_STREAM_SERVER, Config.ASR_STREAM_SERVER_BACKUP)
+    }
+
+    static getCollectionServer(): string {
+        return selectServer(Config.COLLECTION_SERVER, Config.COLLECTION_SERVER_BACKUP)
+    }
+
+    static getPollServer(): string {
+        return selectServer(Config.POLL_SERVER, Config.POLL_SERVER_BACKUP)
+    }
+
+    /**
+     * 表情 base 路径，一定要求以 / 结尾
+     */
+    static emojiBaseUrl(): string {
+        return 'https://static.wildfirechat.net/twemoji/assets/';
+    }
+
+    /**
+     * 动态表情 base 路径，一定要求以 / 结尾
+     */
+    static stickerBaseUrl(): string {
+        return 'https://static.wildfirechat.net/sticker/';
+    }
+}
