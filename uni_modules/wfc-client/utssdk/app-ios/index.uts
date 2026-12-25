@@ -123,6 +123,15 @@ export function setSendLogCommand(command: string) {
     clientModule.setSendLogCommand(command);
 }
 
+// WFClientModule 没有封装，直接调 WFCCNetworkService
+export function getLogFilesPath(): string[] {
+    const paths = WFCCNetworkService.getLogFilesPath()
+    if (paths == null) {
+        return []
+    }
+    return paths as string[]
+}
+
 export function setProxyInfo(host: string, ip: string, port: number, userName: string, password: string) {
     clientModule.setProxyInfo(host, ip=ip, port=port.toInt32(), username=userName, password=password);
 }

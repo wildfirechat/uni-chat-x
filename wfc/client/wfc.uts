@@ -150,6 +150,13 @@ export class WfcManager {
     }
 
     /**
+     * 获取日志文件路径列表
+     */
+    getLogFilesPath(): string[] {
+        return native.getLogFilesPath();
+    }
+
+    /**
      * 使用 websocket 作为 IM 长连接，需要 2026.9.11 之后的专业版 IM 服务。
      * 必须在 connect 之前调用：长连接类型在协议栈初始化时确定，连接建立之后再切换不会生效。
      */

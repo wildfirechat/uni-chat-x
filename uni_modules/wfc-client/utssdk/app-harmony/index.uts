@@ -176,6 +176,28 @@ export function setSendLogCommand(command: string) {
 	_setSendLogCommand(command)
 }
 
+// 参考 hm-chat WfcManager.getLogFilesPath：日志由 startLog 写在 getAppPath() 目录下，命名为 protocol*.xlog
+export function getLogFilesPath(): string[] {
+    const filesPath: string[] = []
+    try {
+        const logPath: string = clientModule.getAppPath()
+        if (logPath == '' || !fs.accessSync(logPath)) {
+            return filesPath
+        }
+        const files = fs.listFileSync(logPath)
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i]
+            if (file.startsWith('protocol') && file.endsWith('.xlog')) {
+                filesPath.push(logPath + '/' + file)
+            }
+        }
+        filesPath.sort((a: string, b: string): number => a > b ? 1 : (a < b ? -1 : 0))
+    } catch (e) {
+        console.error('getLogFilesPath fail', e)
+    }
+    return filesPath
+}
+
 export function setProxyInfo(host: string, ip: string, port: number, userName: string, password: string) {
     clientModule.setProxyInfo(host, ip, port, userName, password)
 }
